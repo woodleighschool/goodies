@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.1](https://github.com/woodleighschool/goodies/compare/auth/v1.2.0...auth/v1.2.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **go:** update module github.com/coreos/go-oidc/v3 (v3.21.0 → v3.22.0) ([#220](https://github.com/woodleighschool/goodies/issues/220)) ([07c6de7](https://github.com/woodleighschool/goodies/commit/07c6de766986191344f0be771bdbf57d45a01de4))
+* **go:** update module github.com/danielgtaylor/huma/v2 (v2.40.0 → v2.41.0) ([#182](https://github.com/woodleighschool/goodies/issues/182)) ([2b0ccf1](https://github.com/woodleighschool/goodies/commit/2b0ccf125c1ba9ce9c95a058fec8fa75213d5bec))
+
 ## [1.2.0](https://github.com/woodleighschool/goodies/compare/auth/v1.1.0...auth/v1.2.0) (2026-11-12)
 
 

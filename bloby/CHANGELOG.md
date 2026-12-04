@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.4.3](https://github.com/woodleighschool/goodies/compare/bloby/v1.4.2...bloby/v1.4.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **go:** update aws-sdk-go-v2 monorepo ([#176](https://github.com/woodleighschool/goodies/issues/176)) ([be7676c](https://github.com/woodleighschool/goodies/commit/be7676c447fc1950a2c64d7556bda3b4427305cb))
+* **go:** update aws-sdk-go-v2 monorepo ([#183](https://github.com/woodleighschool/goodies/issues/183)) ([8c5174c](https://github.com/woodleighschool/goodies/commit/8c5174c25ff217975f2a42b4169529a28b3eba43))
+* **go:** update aws-sdk-go-v2 monorepo ([#184](https://github.com/woodleighschool/goodies/issues/184)) ([3adea2a](https://github.com/woodleighschool/goodies/commit/3adea2a3d3c9c2077db46a6a6eaf34bc8de4dd73))
+* **go:** update aws-sdk-go-v2 monorepo ([#201](https://github.com/woodleighschool/goodies/issues/201)) ([d3ffa02](https://github.com/woodleighschool/goodies/commit/d3ffa02d16c30d0a11cb26c87879056fc9a88077))
+* **go:** update aws-sdk-go-v2 monorepo ([#205](https://github.com/woodleighschool/goodies/issues/205)) ([e4677dc](https://github.com/woodleighschool/goodies/commit/e4677dcdc907398bf9d1f9eaf8b1d716ec6d7908))
+* **go:** update aws-sdk-go-v2 monorepo ([#211](https://github.com/woodleighschool/goodies/issues/211)) ([9504997](https://github.com/woodleighschool/goodies/commit/950499713087f4a1f4614e5b1f4a14276117a78c))
+* **go:** update aws-sdk-go-v2 monorepo ([#215](https://github.com/woodleighschool/goodies/issues/215)) ([1a40a90](https://github.com/woodleighschool/goodies/commit/1a40a90cd3a9c2a7508a987dcdc31f09de49870e))
+* **go:** update module github.com/aws/aws-sdk-go-v2/config (v1.33.25 → v1.33.26) ([#218](https://github.com/woodleighschool/goodies/issues/218)) ([784522a](https://github.com/woodleighschool/goodies/commit/784522ac367274c908795257bfaf200cf40ec713))
+* **go:** update module github.com/aws/aws-sdk-go-v2/service/s3 (v1.114.10 → v1.115.0) ([#181](https://github.com/woodleighschool/goodies/issues/181)) ([bd73d50](https://github.com/woodleighschool/goodies/commit/bd73d50e005dd3c4c6cf832d60123f94034b1621))
+* **go:** update module github.com/aws/smithy-go (v1.28.10 → v1.28.11) ([#204](https://github.com/woodleighschool/goodies/issues/204)) ([0d8c2c8](https://github.com/woodleighschool/goodies/commit/0d8c2c8f0fe43cabe3d7611e0a33efe60eef7f50))
+* **go:** update module github.com/aws/smithy-go (v1.28.11 → v1.28.12) ([#214](https://github.com/woodleighschool/goodies/issues/214)) ([c15d7bb](https://github.com/woodleighschool/goodies/commit/c15d7bbb77544c7fe2abd06d75dbe2d73c2642bc))
+* **go:** update module github.com/aws/smithy-go (v1.28.12 → v1.28.13) ([#216](https://github.com/woodleighschool/goodies/issues/216)) ([94b0dae](https://github.com/woodleighschool/goodies/commit/94b0dae3c450c6268364d16ef601fe8c0d42d2a2))
+* **go:** update module github.com/aws/smithy-go (v1.28.9 → v1.28.10) ([#193](https://github.com/woodleighschool/goodies/issues/193)) ([9d5ea75](https://github.com/woodleighschool/goodies/commit/9d5ea75dc81eb0dd1094683f40b44fd48469d409))
+* **go:** update module github.com/danielgtaylor/huma/v2 (v2.40.0 → v2.41.0) ([#182](https://github.com/woodleighschool/goodies/issues/182)) ([2b0ccf1](https://github.com/woodleighschool/goodies/commit/2b0ccf125c1ba9ce9c95a058fec8fa75213d5bec))
+* **go:** update module github.com/jackc/pgx/v5 (v5.12.0 → v5.13.0) ([#169](https://github.com/woodleighschool/goodies/issues/169)) ([beffe63](https://github.com/woodleighschool/goodies/commit/beffe63760d9ea328307a2ff3c2c2f6a53eeb595))
+* **go:** update module github.com/pressly/goose/v3 (v3.30.0 → v3.30.1) ([#171](https://github.com/woodleighschool/goodies/issues/171)) ([0b0f4f9](https://github.com/woodleighschool/goodies/commit/0b0f4f973a3903f84bcbb67a31961b7f97bcbf43))
+* **go:** update module github.com/pressly/goose/v3 (v3.30.1 → v3.30.2) ([#202](https://github.com/woodleighschool/goodies/issues/202)) ([b8d975b](https://github.com/woodleighschool/goodies/commit/b8d975b67702343c354c0544f655902295c760dc))
+
 ## [1.4.2](https://github.com/woodleighschool/goodies/compare/bloby/v1.4.1...bloby/v1.4.2) (2026-11-12)
 
 
