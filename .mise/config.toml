@@ -17,6 +17,7 @@ lockfile = true
 
 [monorepo]
 config_roots = ["auth", "bloby", "pglock", "packages/*"]
+lockfile = false
 
 [tasks.deps]
 depends = ["//auth:deps", "//bloby:deps", "//pglock:deps", "node-deps"]
