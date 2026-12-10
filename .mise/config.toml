@@ -2,13 +2,13 @@ monorepo_root = true
 
 [tools]
 go = "1.27.5"
-golangci-lint = "2.15.0"
+golangci-lint = "2.16.0"
 node = "26.15.0"
 pnpm = "12.28.0"
 jactionlint = "v2.7.1"
 lefthook = "2.3.2"
 oxfmt = "0.75.0"
-"go:golang.org/x/vuln/cmd/govulncheck" = "v1.10.0"
+"go:golang.org/x/vuln/cmd/govulncheck" = "v1.11.0"
 
 [settings]
 experimental = true
