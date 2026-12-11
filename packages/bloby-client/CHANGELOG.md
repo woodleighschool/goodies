@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.3](https://github.com/woodleighschool/goodies/compare/bloby-client/v1.3.2...bloby-client/v1.3.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **npm:** update dependency @aws-sdk/crc64-nvme (3.972.53 → 3.972.54) ([#186](https://github.com/woodleighschool/goodies/issues/186)) ([463ffef](https://github.com/woodleighschool/goodies/commit/463ffef2dfc9071d0d2996139c75093fc92e5922))
+* **npm:** update dependency @aws-sdk/crc64-nvme (3.972.54 → 3.972.55) ([#196](https://github.com/woodleighschool/goodies/issues/196)) ([710793d](https://github.com/woodleighschool/goodies/commit/710793d9849de86faf031c3d22cbceee883e42ab))
+* **npm:** update dependency @aws-sdk/crc64-nvme (3.972.55 → 3.972.56) ([#221](https://github.com/woodleighschool/goodies/issues/221)) ([286cfcf](https://github.com/woodleighschool/goodies/commit/286cfcfcffcea948121534370bac63ad13c85014))
+* **npm:** update dependency @aws-sdk/crc64-nvme (3.972.56 → 3.972.57) ([#235](https://github.com/woodleighschool/goodies/issues/235)) ([47e5f8a](https://github.com/woodleighschool/goodies/commit/47e5f8ab8a3aa36930bc814f33ccc320366c9f32))
+* **npm:** update dependency @stablelib/sha256 (2.0.1 → 2.0.2) ([#174](https://github.com/woodleighschool/goodies/issues/174)) ([c358927](https://github.com/woodleighschool/goodies/commit/c3589278aa3072dcc7f5cc1aaeb82e4a4cc9b440))
+* **npm:** update dependency @stablelib/sha256 (2.0.2 → 2.0.3) ([#225](https://github.com/woodleighschool/goodies/issues/225)) ([7d15b5f](https://github.com/woodleighschool/goodies/commit/7d15b5fee9dff8186cf2cebdbc03d4ad34c5f3ff))
+* **npm:** update dependency p-map (7.1.1 → 7.1.2) ([#223](https://github.com/woodleighschool/goodies/issues/223)) ([926298c](https://github.com/woodleighschool/goodies/commit/926298c4da4bfaf4bb86a2c9c2de68843e53b401))
+
 ## [1.3.2](https://github.com/woodleighschool/goodies/compare/bloby-client/v1.3.1...bloby-client/v1.3.2) (2026-11-12)
 
 
