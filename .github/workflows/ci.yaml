@@ -48,7 +48,7 @@ jobs:
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           experimental: true
-          install_args: --locked go golangci-lint go:golang.org/x/vuln/cmd/govulncheck node pnpm oxfmt jactionlint
+          install_args: --locked go golangci-lint go:golang.org/x/vuln/cmd/govulncheck node pnpm github:oxc-project/oxc jactionlint
 
       - name: Resolve Go cache
         id: go-cache

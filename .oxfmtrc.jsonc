@@ -3,7 +3,7 @@
     "CHANGELOG.md",
     ".release-please-manifest.json",
     ".mise/locks/",
-    ".mise/config.toml",
+    "**/.mise.toml",
     "HELP.md",
     "pnpm-lock.yaml",
     "**/dist/**",
