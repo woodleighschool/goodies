@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.4.4](https://github.com/woodleighschool/goodies/compare/bloby/v1.4.3...bloby/v1.4.4) (2026-12-19)
+
+
+### Bug Fixes
+
+* **go:** update aws-sdk-go-v2 monorepo ([#253](https://github.com/woodleighschool/goodies/issues/253)) ([76d7bad](https://github.com/woodleighschool/goodies/commit/76d7bad9bee47ac2337d0b6a6f73cd8e810bd3b0))
+* **go:** update aws-sdk-go-v2 monorepo ([#262](https://github.com/woodleighschool/goodies/issues/262)) ([070208b](https://github.com/woodleighschool/goodies/commit/070208b3a5608e46d142ba2c315625adfbb737c3))
+* **go:** update module github.com/aws/smithy-go (v1.31.0 → v1.31.1) ([#255](https://github.com/woodleighschool/goodies/issues/255)) ([ed5f3d0](https://github.com/woodleighschool/goodies/commit/ed5f3d0c3f05ef18289aee7cfbeff1d30f695ae1))
+* **go:** update module github.com/aws/smithy-go (v1.31.1 → v1.31.2) ([#259](https://github.com/woodleighschool/goodies/issues/259)) ([3096f6e](https://github.com/woodleighschool/goodies/commit/3096f6ef3fba5e23ba687dd8307fae75da50daa3))
+* **go:** update module github.com/gabriel-vasile/mimetype (v1.4.16 → v1.4.17) ([#266](https://github.com/woodleighschool/goodies/issues/266)) ([f90353a](https://github.com/woodleighschool/goodies/commit/f90353a2215029c82da608d5b2f20193d09f4a17))
+
 ## [1.4.3](https://github.com/woodleighschool/goodies/compare/bloby/v1.4.2...bloby/v1.4.3) (2026-12-17)
 
 
