@@ -216,8 +216,8 @@ importers:
   packages/bloby-client:
     dependencies:
       '@aws-sdk/crc64-nvme':
-        specifier: ^3.972.59
-        version: 3.972.59
+        specifier: ^3.972.60
+        version: 3.972.60
       '@stablelib/sha256':
         specifier: ^2.0.3
         version: 2.0.3
@@ -243,16 +243,16 @@ importers:
 
 packages:
 
-  '@aws-sdk/checksums@3.1002.11':
-    resolution: {integrity: sha512-PjlMJAIo3ylXrEufxSI2JYc3vUFGdSO8OvH24yNX3vdp6Mo3qk0ESNDukwqTjaMqDH9l1IfLhOLiE7w/2J5ffQ==}
+  '@aws-sdk/checksums@3.1003.0':
+    resolution: {integrity: sha512-W8qHobioYECJiH7Z6VvkFhkvpFKvN0Uup4MMYvSdWypZvHyd2bmeRwjpI/UWPHOUbYgU6RzoW39pr5YTkloj5Q==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/core@3.982.1':
-    resolution: {integrity: sha512-VRErlFIYMZwANdDCKQFfcanyxkBvHU4D0j5A9OpZdki6+vt/7GeO0hSiOT2uWAWwBEckx2s+dFNuYXwXkCw2+A==}
+  '@aws-sdk/core@3.982.2':
+    resolution: {integrity: sha512-HfR8wRRXRAXC1/baKX3oLhTd9oky9ZRaDLSRFx8wufNH0eiOgLBbiaaJ6cInbNePQ5Udl4dlP8KqX7f4wScFQg==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/crc64-nvme@3.972.59':
-    resolution: {integrity: sha512-Gj7PoxohF9kU7h3sA9/419ERK35UZ/+r6CHTSQS2Lu3aixG4dohfwS1EKHriI82I7nuoO36AVMFOD4XsgJZs+w==}
+  '@aws-sdk/crc64-nvme@3.972.60':
+    resolution: {integrity: sha512-bNjKoix6T/Ub9IarTQx2cE/i031qzfRmk8uH9CmXu554w5PTr0SUHQc+nbk53y+zI2A1vcWSnWbZJojyK+vZWQ==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/types@3.975.2':
@@ -778,15 +778,15 @@ packages:
 
 snapshots:
 
-  '@aws-sdk/checksums@3.1002.11':
+  '@aws-sdk/checksums@3.1003.0':
     dependencies:
-      '@aws-sdk/core': 3.982.1
+      '@aws-sdk/core': 3.982.2
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.43.2
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
-  '@aws-sdk/core@3.982.1':
+  '@aws-sdk/core@3.982.2':
     dependencies:
       '@aws-sdk/types': 3.975.2
       '@aws-sdk/xml-builder': 3.972.45
@@ -797,9 +797,9 @@ snapshots:
       bowser: 2.15.1
       tslib: 2.9.1
 
-  '@aws-sdk/crc64-nvme@3.972.59':
+  '@aws-sdk/crc64-nvme@3.972.60':
     dependencies:
-      '@aws-sdk/checksums': 3.1002.11
+      '@aws-sdk/checksums': 3.1003.0
       tslib: 2.9.1
 
   '@aws-sdk/types@3.975.2':
