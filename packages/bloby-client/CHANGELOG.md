@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.4](https://github.com/woodleighschool/goodies/compare/bloby-client/v1.3.3...bloby-client/v1.3.4) (2026-12-19)
+
+
+### Bug Fixes
+
+* **npm:** update dependency @aws-sdk/crc64-nvme (3.972.58 → 3.972.59) ([#256](https://github.com/woodleighschool/goodies/issues/256)) ([3fbd752](https://github.com/woodleighschool/goodies/commit/3fbd75216aedf4912ff61345b1df492daea55266))
+* **npm:** update dependency @aws-sdk/crc64-nvme (3.972.59 → 3.972.60) ([#263](https://github.com/woodleighschool/goodies/issues/263)) ([e44df03](https://github.com/woodleighschool/goodies/commit/e44df0377fb1733d18906a64368c132329c8c3b9))
+
 ## [1.3.3](https://github.com/woodleighschool/goodies/compare/bloby-client/v1.3.2...bloby-client/v1.3.3) (2026-12-17)
 
 
