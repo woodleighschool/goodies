@@ -48,7 +48,7 @@ jobs:
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           experimental: true
-          install_args: --locked go golangci-lint go:golang.org/x/vuln/cmd/govulncheck node pnpm github:oxc-project/oxc jactionlint
+          install_args: --locked go golangci-lint go:golang.org/x/vuln/cmd/govulncheck node pnpm github:oxc-project/oxc arbitre
 
       - name: Resolve Go cache
         id: go-cache
@@ -80,7 +80,7 @@ jobs:
       - name: Lint workflows
         env:
           GH_TOKEN: ${{ github.token }}
-        run: jactionlint --online --shellcheck= --format github
+        run: arbitre --online --shellcheck= --format github
 
       - name: Install dependencies
         run: mise run deps
