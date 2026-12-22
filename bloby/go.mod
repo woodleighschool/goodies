@@ -7,7 +7,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/config v1.34.2
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.2
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2
-	github.com/aws/smithy-go v1.31.2
+	github.com/aws/smithy-go v1.32.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/gabriel-vasile/mimetype v1.4.17
 	github.com/jackc/pgerrcode v0.0.0-20250907135507-afb5586c32a6
