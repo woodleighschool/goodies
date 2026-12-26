@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.4](https://github.com/woodleighschool/goodies/compare/pglock/v0.1.3...pglock/v0.1.4) (2026-12-26)
+
+
+### Bug Fixes
+
+* **go:** update module github.com/jackc/pgx/v5 (v5.13.0 → v5.14.0) ([#273](https://github.com/woodleighschool/goodies/issues/273)) ([e9b1180](https://github.com/woodleighschool/goodies/commit/e9b11802cb36da571c2def255c3c3f311cf650a2))
+
 ## [0.1.3](https://github.com/woodleighschool/goodies/compare/pglock/v0.1.2...pglock/v0.1.3) (2026-12-17)
 
 
