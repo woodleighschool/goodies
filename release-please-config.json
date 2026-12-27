@@ -12,6 +12,10 @@
       "component": "auth",
       "release-type": "go"
     },
+    "listing": {
+      "component": "listing",
+      "release-type": "go"
+    },
     "logging": {
       "component": "logging",
       "release-type": "go"

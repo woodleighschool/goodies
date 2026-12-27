@@ -17,7 +17,7 @@ pin = true
 lockfile = true
 
 [monorepo]
-config_roots = ["auth", "bloby", "logging", "pglock", "packages/*"]
+config_roots = ["auth", "bloby", "listing", "logging", "pglock", "packages/*"]
 lockfile = true
 
 [tasks.deps]

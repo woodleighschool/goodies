@@ -38,6 +38,14 @@ List attachment-only prefixes in `Config.ReferencedPrefixes`. After the abandone
 
 `bloby/huma` describes the upload action as a discriminated HTTP schema. `@woodleighschool/bloby-client` digests a blob for its declaration and executes direct or multipart transfers, including part checksums, part signing and retries. Applications provide endpoint callbacks and retain publication, attachment, cancellation UI, toasts and navigation.
 
+## Listing
+
+`github.com/woodleighschool/goodies/listing` defines the common query fields and page response. Embed `listing.Input` alongside endpoint filters. Its `Params` method converts 1-based page numbers to zero-based indexes. Pages default to 50 items and allow up to 1000. Map `listing.ErrInvalidInput` to HTTP 400.
+
+`listing/pglist` builds PostgreSQL queries. Applications supply the authorized rows, filters, allowed sort keys and a stable default order ending in a unique key. Bind request values with `pglist.Where`. A requested sort replaces the direction of its matching expression and keeps the other default keys as tie-breakers.
+
+`pglist.Collect[T]` runs separate count and page queries and decodes columns by name. The count includes all matching groups, even for an empty page. Reports can use `Query.BaseSQL` and `Query.Args` to aggregate the same filtered rows.
+
 ## Logging
 
 `github.com/woodleighschool/goodies/logging` writes JSON through `slog`. Pass the output writer and a normalized level (`debug`, `info`, `warn` or `error`) to `logging.New`.
@@ -66,7 +74,7 @@ The browser client tests transfers and cancellation. Applications test attachmen
 
 Use `mise install`, then `mise run deps` and `mise run check`. Mise installs the shared Git hooks for formatting, workflow checks, and conventional commit validation. The root Mise config owns tool versions and runs matching component tasks. Modules and packages include shared tasks from `.mise/` and add their own integration checks in `.mise.toml`. Run a component directly with commands such as `mise //auth:test`, `mise //bloby:tidy-check`, or `mise //packages/authz:build`.
 
-Go module tasks use `GOWORK=off` so workspace resolution cannot hide missing dependencies. Node tasks share one workspace install and call the package's scripts. `mise run test-postgres` exercises Bloby's registry and advisory locks against PostgreSQL. Run either component's `test-postgres` task to target it individually.
+Go module tasks use `GOWORK=off` so workspace resolution cannot hide missing dependencies. Node tasks share one workspace install and call the package's scripts. `mise run test-postgres` exercises Bloby's registry, paginated queries and advisory locks against PostgreSQL. Run a component's `test-postgres` task to target it individually.
 
 ## 📦 Releases
 

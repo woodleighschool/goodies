@@ -1,0 +1,11 @@
+[env]
+GOWORK = "off"
+
+[task_config]
+includes = ["../.mise/go-tasks.toml"]
+
+[tasks.test-postgres]
+run = '''
+LISTING_TEST_DATABASE_URL="${LISTING_TEST_DATABASE_URL:-postgres://goodies:goodies@127.0.0.1:5432/postgres?sslmode=disable}" \
+  go test -race -count=1 ./...
+'''

@@ -97,6 +97,7 @@ jobs:
       - name: Test modules and packages
         env:
           BLOBY_TEST_DATABASE_URL: postgres://goodies:goodies@localhost:5432/postgres?sslmode=disable
+          LISTING_TEST_DATABASE_URL: postgres://goodies:goodies@localhost:5432/postgres?sslmode=disable
           PGLOCK_TEST_DATABASE_URL: postgres://goodies:goodies@localhost:5432/postgres?sslmode=disable
         run: mise run test
 
