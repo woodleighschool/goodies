@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.0.0](https://github.com/woodleighschool/goodies/compare/auth/v2.0.0...auth/v3.0.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* **auth:** match SSO accounts by verified OIDC or Entra identity
+
+### Features
+
+* **auth:** match SSO accounts by verified OIDC or Entra identity ([7de1397](https://github.com/woodleighschool/goodies/commit/7de1397a16d75bc30b4a721fe9b47b40f3c684fb))
+
 ## [2.0.0](https://github.com/woodleighschool/goodies/compare/auth/v1.2.1...auth/v2.0.0) (2026-12-27)
 
 
