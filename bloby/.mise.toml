@@ -19,6 +19,31 @@ BLOBY_TEST_DATABASE_URL="${BLOBY_TEST_DATABASE_URL:-postgres://goodies:goodies@1
 '''
 
 [tasks.test-s3]
+description = "Test Bloby against an isolated Garage service"
+run = '''
+export BLOBY_TEST_S3_REGION=garage
+export BLOBY_TEST_S3_BUCKET=bloby
+export BLOBY_TEST_S3_ACCESS_KEY=GK0123456789abcdef0123456789abcdef
+export BLOBY_TEST_S3_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+export BLOBY_TEST_S3_PATH_STYLE=true
+s3_test_project="bloby-s3-$$"
+compose() {
+  docker compose --project-name "$s3_test_project" --file testdata/garage/compose.yaml "$@"
+}
+cleanup() {
+  s3_test_status=$?
+  if [ "$s3_test_status" -ne 0 ]; then compose logs || true; fi
+  compose down --volumes
+  exit "$s3_test_status"
+}
+trap cleanup EXIT
+compose up --detach --wait --wait-timeout 60
+s3_test_address=$(compose port garage 3900)
+export BLOBY_TEST_S3_ENDPOINT="http://$s3_test_address"
+mise run test-s3-provider
+'''
+
+[tasks.test-s3-provider]
 description = "Test Bloby against the S3 provider named by BLOBY_TEST_S3_*"
 run = '''
 : "${BLOBY_TEST_S3_ENDPOINT:?set BLOBY_TEST_S3_ENDPOINT, _REGION, _BUCKET, _ACCESS_KEY and _SECRET_KEY}"
