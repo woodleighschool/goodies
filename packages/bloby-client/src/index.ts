@@ -1,4 +1,4 @@
-import { Crc64Nvme } from "@aws-sdk/crc64-nvme";
+import { Crc64NvmeJs } from "@aws-sdk/checksums/crc";
 import { SHA256 } from "@stablelib/sha256";
 import pMap from "p-map";
 import pRetry from "p-retry";
@@ -67,7 +67,7 @@ export async function digest(
   options: { signal?: AbortSignal; onProgress?: (progress: UploadProgress) => void } = {},
 ): Promise<Content> {
   const sha = new SHA256();
-  const crc = new Crc64Nvme();
+  const crc = new Crc64NvmeJs();
   let loaded = 0;
   let reported = 0;
   for await (const bytes of read(blob, options.signal)) {
@@ -75,15 +75,17 @@ export async function digest(
     crc.update(bytes);
     loaded += bytes.length;
     const progress = uploadProgress(loaded, blob.size);
-    if (progress.percent !== reported || loaded === blob.size) {
+    if (progress.percent !== reported) {
       reported = progress.percent;
       options.onProgress?.(progress);
     }
   }
+  const checksum = await crc.digest();
+  options.signal?.throwIfAborted();
   return {
     size_bytes: blob.size,
     sha256: uint8ArrayToHex(sha.digest()),
-    crc64nvme: uint8ArrayToHex(await crc.digest()),
+    crc64nvme: uint8ArrayToHex(checksum),
   };
 }
 
@@ -122,6 +124,7 @@ async function uploadParts(
       let partLoaded = 0;
       try {
         await uploadPart(multipart, index + 1, part, signal, (bytes) => {
+          if (bytes === partLoaded) return;
           loaded += bytes - partLoaded;
           partLoaded = bytes;
           report(loaded);
@@ -142,7 +145,7 @@ async function uploadPart(
   signal: AbortSignal,
   onLoaded: (loaded: number) => void,
 ): Promise<void> {
-  const crc = new Crc64Nvme();
+  const crc = new Crc64NvmeJs();
   for await (const bytes of read(part, signal)) crc.update(bytes);
   const checksum = uint8ArrayToHex(await crc.digest());
 
@@ -159,8 +162,8 @@ async function uploadPart(
 }
 
 async function* read(blob: Blob, signal?: AbortSignal): AsyncGenerator<Uint8Array> {
-  signal?.throwIfAborted();
   for (let offset = 0; offset < blob.size; offset += readSize) {
+    signal?.throwIfAborted();
     const bytes = new Uint8Array(await blob.slice(offset, offset + readSize).arrayBuffer());
     signal?.throwIfAborted();
     yield bytes;
@@ -198,7 +201,7 @@ function put(
     });
     xhr.addEventListener("abort", () => {
       finish();
-      reject(signal?.reason ?? new DOMException("Upload aborted", "AbortError"));
+      reject(signal?.aborted ? signal.reason : new DOMException("Upload aborted", "AbortError"));
     });
 
     signal?.addEventListener("abort", abort, { once: true });
@@ -219,6 +222,6 @@ function uploadProgress(loaded: number, total: number): UploadProgress {
   return {
     loaded,
     total,
-    percent: total > 0 ? Math.round((loaded / total) * 100) : 0,
+    percent: total > 0 ? Math.floor((loaded * 100) / total) : 0,
   };
 }

@@ -215,9 +215,9 @@ importers:
 
   packages/bloby-client:
     dependencies:
-      '@aws-sdk/crc64-nvme':
-        specifier: ^3.972.60
-        version: 3.972.60
+      '@aws-sdk/checksums':
+        specifier: ^3.1003.0
+        version: 3.1003.0
       '@stablelib/sha256':
         specifier: ^2.0.3
         version: 2.0.3
@@ -249,10 +249,6 @@ packages:
 
   '@aws-sdk/core@3.982.2':
     resolution: {integrity: sha512-HfR8wRRXRAXC1/baKX3oLhTd9oky9ZRaDLSRFx8wufNH0eiOgLBbiaaJ6cInbNePQ5Udl4dlP8KqX7f4wScFQg==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/crc64-nvme@3.972.60':
-    resolution: {integrity: sha512-bNjKoix6T/Ub9IarTQx2cE/i031qzfRmk8uH9CmXu554w5PTr0SUHQc+nbk53y+zI2A1vcWSnWbZJojyK+vZWQ==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/types@3.975.2':
@@ -801,11 +797,6 @@ snapshots:
       '@smithy/signature-v4': 5.7.6
       '@smithy/types': 4.21.0
       bowser: 2.15.1
-      tslib: 2.9.1
-
-  '@aws-sdk/crc64-nvme@3.972.60':
-    dependencies:
-      '@aws-sdk/checksums': 3.1003.0
       tslib: 2.9.1
 
   '@aws-sdk/types@3.975.2':

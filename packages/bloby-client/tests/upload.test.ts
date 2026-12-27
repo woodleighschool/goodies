@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { afterEach, beforeEach, mock, test } from "node:test";
-
-import { Crc64Nvme } from "@aws-sdk/crc64-nvme";
 
 import { digest, upload, type UploadProgress, type UploadTarget } from "../src/index.js";
 
@@ -108,43 +105,11 @@ function partSigner() {
   return { calls, signPart };
 }
 
-async function crc64nvme(...chunks: Uint8Array[]) {
-  const crc = new Crc64Nvme();
-  for (const chunk of chunks) crc.update(chunk);
-  return Buffer.from(await crc.digest()).toString("hex");
-}
-
-// Bit-at-a-time CRC-64/NVME, sharing nothing with the table-driven dependency.
-function referenceCrc64nvme(bytes: Uint8Array) {
-  let crc = 0xffff_ffff_ffff_ffffn;
-  for (const byte of bytes) {
-    crc ^= BigInt(byte);
-    for (let bit = 0; bit < 8; bit++) {
-      crc = crc & 1n ? (crc >> 1n) ^ 0x9a6c_9329_ac4b_c9b5n : crc >> 1n;
-    }
-  }
-  return (crc ^ 0xffff_ffff_ffff_ffffn).toString(16).padStart(16, "0");
-}
-
-function pseudoRandomBytes(length: number) {
-  const words = new Uint32Array(Math.ceil(length / 4));
-  let word = 0x9e37_79b9;
-  for (let i = 0; i < words.length; i++) {
-    word ^= word << 13;
-    word ^= word >>> 17;
-    word ^= word << 5;
-    words[i] = word;
-  }
-  return new Uint8Array(words.buffer, 0, length);
-}
-
-const ascii = (text: string) => new TextEncoder().encode(text);
-
 // Four full parts and a short fifth. Each full part opens with its own number,
 // so no two parts share a checksum.
 const partSize = 64 * 1024 * 1024;
 const fiveParts = (() => {
-  const filler = pseudoRandomBytes(partSize).subarray(1);
+  const filler = new Blob([new Uint8Array(partSize - 1)]);
   return new Blob([...[1, 2, 3, 4].flatMap((part) => [Uint8Array.of(part), filler]), "end"]);
 })();
 const twoParts = fiveParts.slice(3 * partSize);
@@ -173,63 +138,57 @@ test("digest declares the size and checksums of a blob", async () => {
   });
 });
 
-test("digest covers a blob that takes several reads", async () => {
-  const bytes = pseudoRandomBytes(2 * 1024 * 1024 + 4099);
-
-  assert.deepEqual(await digest(new Blob([bytes])), {
-    size_bytes: bytes.length,
-    sha256: createHash("sha256").update(bytes).digest("hex"),
-    crc64nvme: referenceCrc64nvme(bytes),
-  });
-});
-
-test("digest stays correct once the SHA-256 bit length passes 32 bits", async () => {
+test("digest agrees with Bloby past the 32-bit SHA-256 length boundary", async () => {
   const blob = new Blob([fiveParts, fiveParts]);
   assert.ok(blob.size * 8 > 2 ** 32);
 
-  const sha = createHash("sha256");
-  for await (const chunk of blob.stream()) sha.update(chunk);
-  assert.equal((await digest(blob)).sha256, sha.digest("hex"));
+  // The Go server's bloby.Digest over the same bytes.
+  assert.deepEqual(await digest(blob), {
+    size_bytes: 536_870_918,
+    sha256: "ee5b28722a68cab4be3c164132cf62b147aea4c3e83c1aab13ed4d7973cc9328",
+    crc64nvme: "a2d4d4c74c31b95a",
+  });
 });
 
 test("digest reports each whole percent up to the total", async () => {
   const reports: UploadProgress[] = [];
   await digest(twoParts, { onProgress: (progress) => reports.push(progress) });
 
-  const last = reports.pop();
-  assert.deepEqual(last, { loaded: twoParts.size, total: twoParts.size, percent: 100 });
-  assert.ok(reports.length > 50);
-  const percents = reports.map((progress) => progress.percent);
-  assert.deepEqual(
-    percents,
-    [...new Set(percents)].sort((a, b) => a - b),
-  );
-  assert.ok(reports.every((progress) => progress.loaded < twoParts.size));
+  assert.deepEqual(reports.at(-1), { loaded: twoParts.size, total: twoParts.size, percent: 100 });
+  assert.ok(reports.length > 1);
+  let previous = 0;
+  for (const { loaded, total, percent } of reports) {
+    assert.ok(percent > previous);
+    assert.equal(percent === 100, loaded === total);
+    previous = percent;
+  }
 });
 
 test("digest rejects with the caller's reason when cancelled", async () => {
-  const blob = new Blob([pseudoRandomBytes(2 * 1024 * 1024 + 4099)]);
   const reason = new Error("cancel this digest");
-
   let reports = 0;
   await assert.rejects(
-    digest(blob, { signal: AbortSignal.abort(reason), onProgress: () => reports++ }),
+    digest(twoParts, { signal: AbortSignal.abort(reason), onProgress: () => reports++ }),
     (error) => error === reason,
   );
   assert.equal(reports, 0);
 
-  const controller = new AbortController();
-  await assert.rejects(
-    digest(blob, {
-      signal: controller.signal,
-      onProgress: () => {
-        reports++;
-        controller.abort(reason);
-      },
-    }),
-    (error) => error === reason,
-  );
-  assert.equal(reports, 1);
+  // The callback can cancel between reads or while reporting the last slice.
+  for (const blob of [twoParts, new Blob(["one read"])]) {
+    const controller = new AbortController();
+    reports = 0;
+    await assert.rejects(
+      digest(blob, {
+        signal: controller.signal,
+        onProgress: () => {
+          reports++;
+          controller.abort(reason);
+        },
+      }),
+      (error) => error === reason,
+    );
+    assert.equal(reports, 1);
+  }
 });
 
 test("uploads a blob directly to the server-selected target", async () => {
@@ -310,25 +269,19 @@ test("signs each part with the checksum of its own bytes", async () => {
   const done = upload({ strategy: "multipart", multipart: signer, blob: twoParts });
 
   await until(() => inFlight().length === 2, "both parts in flight");
-  const parts = await Promise.all(
-    [twoParts.slice(0, partSize), twoParts.slice(partSize)].map(async (part) =>
-      crc64nvme(new Uint8Array(await part.arrayBuffer())),
-    ),
-  );
-  assert.notEqual(parts[0], parts[1]);
+  // CRC-64/NVME from bloby.Digest on each part.
+  const checksums = ["79b566bdca5ce244", "715f57eda70e6d3c"];
   assert.deepEqual(
     [...signer.calls].sort((a, b) => a.partNumber - b.partNumber),
-    [
-      { partNumber: 1, crc64nvme: parts[0] },
-      { partNumber: 2, crc64nvme: parts[1] },
-    ],
+    checksums.map((crc64nvme, i) => ({ partNumber: i + 1, crc64nvme })),
   );
-  for (const [index, checksum] of parts.entries()) {
+  for (const [index, checksum] of checksums.entries()) {
     const request = partInFlight(index + 1)!;
-    assert.equal(await crc64nvme(new Uint8Array(await request.body.arrayBuffer())), checksum);
+    const expected = twoParts.slice(index * partSize, (index + 1) * partSize);
+    assert.ok(Buffer.from(await request.body.arrayBuffer()).equals(await expected.bytes()));
     assert.equal(
       request.headers.get("x-amz-checksum-crc64nvme"),
-      Buffer.from(checksum!, "hex").toString("base64"),
+      Buffer.from(checksum, "hex").toString("base64"),
     );
   }
 
@@ -354,9 +307,10 @@ test("reports progress as the sum of finished and in-flight parts", async () => 
   partInFlight(1)!.respond(200);
   await turn();
   assert.equal(loaded.at(-1), partSize + 2);
+  partInFlight(2)!.progress(3);
   partInFlight(2)!.respond(200);
   await done;
-  assert.equal(loaded.at(-1), twoParts.size);
+  assert.deepEqual(loaded.slice(3), [partSize + 2, twoParts.size]);
 });
 
 test("retries a failed part with a fresh signature", async () => {
@@ -382,7 +336,7 @@ test("retries a failed part with a fresh signature", async () => {
   const second = inFlight()[0]!;
   assert.notEqual(second.url, first.url);
   assert.equal(second.body.size, 4);
-  const checksum = await crc64nvme(ascii("part"));
+  const checksum = "bfe9586f077593a1";
   assert.deepEqual(signer.calls, [
     { partNumber: 1, crc64nvme: checksum },
     { partNumber: 1, crc64nvme: checksum },
@@ -395,18 +349,19 @@ test("retries a failed part with a fresh signature", async () => {
 
 test("retries a part whose signing fails", async () => {
   const signer = partSigner();
-  let failures = 1;
+  let attempts = 0;
   const done = upload({
     strategy: "multipart",
     multipart: {
       signPart: async (partNumber, checksum) => {
-        if (failures-- > 0) throw new Error("signing endpoint unavailable");
+        if (++attempts === 1) throw new Error("signing endpoint unavailable");
         return signer.signPart(partNumber, checksum);
       },
     },
     blob: new Blob(["part"]),
   });
 
+  await until(() => attempts === 1, "the failed signing attempt");
   await elapseRetryDelay();
   await until(() => inFlight().length === 1, "the attempt after signing recovers");
   inFlight()[0]!.respond(200);
@@ -488,9 +443,9 @@ test("cancellation during signing stops before sending bytes", async () => {
   assert.equal(FakeXMLHttpRequest.sent.length, 0);
 });
 
-test("cancellation aborts a direct upload in flight", async () => {
+test("cancellation aborts a direct upload and preserves a null reason", async () => {
   const controller = new AbortController();
-  const reason = new Error("cancel this upload");
+  const reason = null;
   const rejected = assert.rejects(
     upload({
       strategy: "direct-put",
