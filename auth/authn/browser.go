@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/woodleighschool/goodies/auth/v2/internal/authlog"
-	authoidc "github.com/woodleighschool/goodies/auth/v2/oidc"
+	"github.com/woodleighschool/goodies/auth/v3/internal/authlog"
+	authoidc "github.com/woodleighschool/goodies/auth/v3/oidc"
 )
 
 // SSOStart redirects to the configured identity provider using the loaded session.
@@ -55,8 +55,6 @@ func oidcUserMessage(err error) string {
 		return "sso nonce mismatch; try again"
 	case errors.Is(err, ErrPrincipalNotFound), errors.Is(err, ErrNotAuthenticated):
 		return "no account for this identity"
-	case errors.Is(err, errSSOEmailClaimEmpty):
-		return "identity provider returned no email"
 	default:
 		return "sso sign-in failed"
 	}

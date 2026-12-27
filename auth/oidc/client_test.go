@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/woodleighschool/goodies/auth/v2/internal/authtest"
+	"github.com/woodleighschool/goodies/auth/v3/internal/authtest"
 	"golang.org/x/oauth2"
 )
 
@@ -25,6 +25,9 @@ func TestVerifiedIdentity(t *testing.T) {
 		wantCause                  error
 	}{
 		{name: "identity", wantEmail: "person@example.invalid", wantName: "Synthetic User"},
+		{name: "generic issuer supplies Entra claims", alter: func(c map[string]any) {
+			c["tid"], c["oid"] = testTenant, testObject
+		}, wantEmail: "person@example.invalid", wantName: "Synthetic User"},
 		{name: "custom email", claim: "preferred_username", wantEmail: "person@example.invalid", wantName: "Synthetic User"},
 		{name: "wrong audience", alter: func(c map[string]any) { c["aud"] = "another-client" }, wantError: true},
 		{name: "wrong issuer", alter: func(c map[string]any) { c["iss"] = "https://other.example.invalid" }, wantError: true},
@@ -66,7 +69,7 @@ func TestVerifiedIdentity(t *testing.T) {
 			if tc.wantCause != nil && !errors.Is(err, tc.wantCause) {
 				t.Fatalf("error=%v, want %v", err, tc.wantCause)
 			}
-			if !tc.wantError && (identity.Issuer != provider.URL || identity.Subject != "synthetic-user" || identity.Email != tc.wantEmail || identity.Name != tc.wantName) {
+			if !tc.wantError && (identity.Entra != nil || identity.Issuer != provider.URL || identity.Subject != "synthetic-user" || identity.Email != tc.wantEmail || identity.Name != tc.wantName) {
 				t.Fatalf("identity=%+v", identity)
 			}
 			if _, err := client.Complete(ctx, q.Get("state"), q.Get("nonce")); !errors.Is(err, ErrStateMismatch) {

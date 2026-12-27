@@ -8,8 +8,8 @@ import (
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/woodleighschool/goodies/auth/v2/authn"
-	"github.com/woodleighschool/goodies/auth/v2/internal/authlog"
+	"github.com/woodleighschool/goodies/auth/v3/authn"
+	"github.com/woodleighschool/goodies/auth/v3/internal/authlog"
 )
 
 // ProtectedAPI enforces authentication and describes the cookie and bearer

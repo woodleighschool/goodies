@@ -1,4 +1,4 @@
-module github.com/woodleighschool/goodies/auth/v2
+module github.com/woodleighschool/goodies/auth/v3
 
 go 1.27.0
 

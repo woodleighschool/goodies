@@ -6,9 +6,9 @@ import (
 	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/woodleighschool/goodies/auth/v2/authn"
-	"github.com/woodleighschool/goodies/auth/v2/authz"
-	"github.com/woodleighschool/goodies/auth/v2/internal/authlog"
+	"github.com/woodleighschool/goodies/auth/v3/authn"
+	"github.com/woodleighschool/goodies/auth/v3/authz"
+	"github.com/woodleighschool/goodies/auth/v3/internal/authlog"
 )
 
 // ResourceAPI applies the conventional view-for-reads, edit-for-writes policy

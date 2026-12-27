@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/alexedwards/scs/v2"
-	"github.com/woodleighschool/goodies/auth/v2/authz"
-	authoidc "github.com/woodleighschool/goodies/auth/v2/oidc"
+	"github.com/woodleighschool/goodies/auth/v3/authz"
+	authoidc "github.com/woodleighschool/goodies/auth/v3/oidc"
 )
 
 const sessionUserIDKey = "user_id"
@@ -38,10 +38,12 @@ type PasswordIdentity struct {
 
 // Store supplies eligible application identities and API-key persistence.
 // Missing or ineligible identities return ErrPrincipalNotFound.
+// GetSSOPrincipal matches the verified issuer and subject, or the Entra
+// tenant and object ID. Email and name are display claims only.
 type Store interface {
 	GetPrincipal(context.Context, int64) (*Principal, error)
 	GetPasswordIdentityByEmail(context.Context, string) (*PasswordIdentity, error)
-	GetSSOPrincipalByEmail(context.Context, string) (*Principal, error)
+	GetSSOPrincipal(context.Context, authoidc.Identity) (*Principal, error)
 	GetPrincipalByAPIKey(context.Context, string) (*Principal, error)
 	SetAPIKey(context.Context, int64, string) error
 	ClearAPIKey(context.Context, int64) error

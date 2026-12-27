@@ -4,7 +4,7 @@ Shared Go modules and browser packages for Woodleigh School applications.
 
 ## 🍬 Auth
 
-`github.com/woodleighschool/goodies/auth/v2/authn` owns password hashing and verification, API-key credentials, SCS sessions, password-login throttling and OIDC. Construct one service with `authn.New(ctx, identities, sessions, config)`. The constructor completes OIDC discovery before returning.
+`github.com/woodleighschool/goodies/auth/v3/authn` owns password hashing and verification, API-key credentials, SCS sessions, password-login throttling and OIDC. Construct one service with `authn.New(ctx, identities, sessions, config)`. The constructor completes OIDC discovery before returning.
 
 Applications supply eligible identities through `authn.Store` and enforce their own password policy before calling `HashPassword`. A syntactically valid bearer token takes precedence over the loaded SCS session.
 
@@ -12,11 +12,13 @@ For resource-based admission, set `Config.LoadPermissions` to the authorization 
 
 Mount `authn.LimitPasswordLogin` once on the password login route before session loading and body validation. Apps with their own account model can call `authn.VerifyPassword` directly. Pass an empty hash for a missing account to do the same verification work and always reject the attempt. Mount `SSOStart` and `SSOCallback` at application-chosen routes. Applications own SCS persistence, cookies, cross-origin protection, destinations, account responses and resource endpoints.
 
-`auth/v2/oidc` provides browser sign-in for apps with their own account and session models. It verifies the OIDC response and returns the identity. The app decides whom to admit.
+`auth/v3/oidc` provides browser sign-in for apps with their own account and session models. It verifies the OIDC response. Use the issuer and subject together to look up a provisioned account. Email and name are display values and can change.
 
-`auth/v2/http`, imported as `authhttp`, provides raw HTTP guards. `auth/v2/huma`, imported as `authhuma`, provides Huma guards, operation metadata and session endpoints. `ProtectedAPI` registers authentication and its OpenAPI security declaration together. Use `ResourceAPI` for view on reads and edit on writes, or `RequireAPI` for fixed requirements. `RegisterSessions` takes a session API and a throttled password API. The session API checks admission on GET and permits logout even after access is revoked. Core packages do not import Huma.
+Set `oidc.Config.EntraTenantID` to the directory tenant GUID for Entra sign-in. This selects the tenant's Microsoft v2.0 issuer and requests `openid profile`. After token verification the client requires a matching tenant ID and a nonzero object ID. Only this mode populates `Identity.Entra`. Bind the account to that tenant and Graph user ID. A generic issuer cannot assert an Entra identity.
 
-`auth/v2/authz` evaluates application-supplied grants against an application-owned resource catalogue using `none < view < edit`. Roles, group membership, identity persistence and resource definitions belong to applications. Call `authhuma.RegisterSchemas` before registering Huma operations that use authorization enums.
+`auth/v3/http`, imported as `authhttp`, provides raw HTTP guards. `auth/v3/huma`, imported as `authhuma`, provides Huma guards, operation metadata and session endpoints. `ProtectedAPI` registers authentication and its OpenAPI security declaration together. Use `ResourceAPI` for view on reads and edit on writes, or `RequireAPI` for fixed requirements. `RegisterSessions` takes a session API and a throttled password API. The session API checks admission on GET and permits logout even after access is revoked. Core packages do not import Huma.
+
+`auth/v3/authz` evaluates application-supplied grants against an application-owned resource catalogue using `none < view < edit`. Roles, group membership, identity persistence and resource definitions belong to applications. Call `authhuma.RegisterSchemas` before registering Huma operations that use authorization enums.
 
 `@woodleighschool/authz` supplies TypeScript permission checks and optional React bindings under `@woodleighschool/authz/react`. Applications supply permission maps and own navigation, route guards and query integration.
 
@@ -78,6 +80,6 @@ Go module tasks use `GOWORK=off` so workspace resolution cannot hide missing dep
 
 ## 📦 Releases
 
-Release Please maintains one release PR with independent versions. Go tags use the module directory, for example `auth/v2.0.0` for `github.com/woodleighschool/goodies/auth/v2`. Frontend tags use `authz/vX.Y.Z` and `bloby-client/vX.Y.Z`. Released paths under `packages/*` publish to npm from their release tags through trusted publishing. Each package runs its checks in `prepublishOnly` and builds in `prepare`.
+Release Please maintains one release PR with independent versions. Go tags use the module directory, for example `auth/v3.0.0` for `github.com/woodleighschool/goodies/auth/v3`. Frontend tags use `authz/vX.Y.Z` and `bloby-client/vX.Y.Z`. Released paths under `packages/*` publish to npm from their release tags through trusted publishing. Each package runs its checks in `prepublishOnly` and builds in `prepare`.
 
 Use `fix` or `feat` for changes that should ship. Tooling chores alone do not trigger releases. Before 1.0, features bump the patch version and breaking changes bump the minor version.

@@ -2,11 +2,8 @@ package authn
 
 import (
 	"context"
-	"errors"
 	"fmt"
 )
-
-var errSSOEmailClaimEmpty = errors.New("identity provider returned no email claim")
 
 // SSOEnabled reports whether the service has a configured OIDC provider.
 func (s *Service) SSOEnabled() bool {
@@ -19,10 +16,7 @@ func (s *Service) completeSSO(ctx context.Context, state, code string) error {
 	if err != nil {
 		return err
 	}
-	if identity.Email == "" {
-		return errSSOEmailClaimEmpty
-	}
-	principal, err := s.principals.GetSSOPrincipalByEmail(ctx, identity.Email)
+	principal, err := s.principals.GetSSOPrincipal(ctx, *identity)
 	if err != nil {
 		return fmt.Errorf("lookup sso user: %w", err)
 	}

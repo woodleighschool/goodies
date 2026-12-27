@@ -8,8 +8,9 @@ import (
 	"testing"
 
 	"github.com/alexedwards/scs/v2"
-	"github.com/woodleighschool/goodies/auth/v2/authz"
-	"github.com/woodleighschool/goodies/auth/v2/internal/authtest"
+	"github.com/woodleighschool/goodies/auth/v3/authz"
+	"github.com/woodleighschool/goodies/auth/v3/internal/authtest"
+	"github.com/woodleighschool/goodies/auth/v3/oidc"
 )
 
 type principalStore struct {
@@ -18,6 +19,7 @@ type principalStore struct {
 	err       error
 	key       string
 	email     string
+	sso       oidc.Identity
 	id        int64
 }
 
@@ -43,8 +45,8 @@ func (s *principalStore) GetPasswordIdentityByEmail(_ context.Context, email str
 	return s.identity, s.err
 }
 
-func (s *principalStore) GetSSOPrincipalByEmail(_ context.Context, email string) (*Principal, error) {
-	s.email = email
+func (s *principalStore) GetSSOPrincipal(_ context.Context, identity oidc.Identity) (*Principal, error) {
+	s.sso = identity
 	return s.principal, s.err
 }
 

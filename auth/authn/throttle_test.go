@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/alexedwards/scs/v2"
-	"github.com/woodleighschool/goodies/auth/v2/internal/authtest"
+	"github.com/woodleighschool/goodies/auth/v3/internal/authtest"
 )
 
 func TestPasswordThrottlePrecedesSessionLoading(t *testing.T) {

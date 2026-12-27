@@ -4,9 +4,9 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/woodleighschool/goodies/auth/v2/authn"
-	"github.com/woodleighschool/goodies/auth/v2/authz"
-	"github.com/woodleighschool/goodies/auth/v2/internal/authlog"
+	"github.com/woodleighschool/goodies/auth/v3/authn"
+	"github.com/woodleighschool/goodies/auth/v3/authz"
+	"github.com/woodleighschool/goodies/auth/v3/internal/authlog"
 )
 
 // RequirePermission enforces one authz requirement on a non-Huma HTTP route.

@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/woodleighschool/goodies/auth/v2/authn"
-	"github.com/woodleighschool/goodies/auth/v2/authz"
+	"github.com/woodleighschool/goodies/auth/v3/authn"
+	"github.com/woodleighschool/goodies/auth/v3/authz"
 )
 
 func TestPermissionHTTPBoundary(t *testing.T) {

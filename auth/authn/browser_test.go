@@ -15,9 +15,9 @@ import (
 	"testing"
 
 	"github.com/alexedwards/scs/v2"
-	"github.com/woodleighschool/goodies/auth/v2/authz"
-	"github.com/woodleighschool/goodies/auth/v2/internal/authtest"
-	authoidc "github.com/woodleighschool/goodies/auth/v2/oidc"
+	"github.com/woodleighschool/goodies/auth/v3/authz"
+	"github.com/woodleighschool/goodies/auth/v3/internal/authtest"
+	authoidc "github.com/woodleighschool/goodies/auth/v3/oidc"
 )
 
 func TestBrowserSSOAdmissionAndRedirects(t *testing.T) {
@@ -32,7 +32,7 @@ func TestBrowserSSOAdmissionAndRedirects(t *testing.T) {
 		missingEmail            bool
 	}{
 		{name: "allowed", wantSession: true, destination: "/app/home"},
-		{name: "missing email", missingEmail: true, destination: "/sign-in?from=app&sso_error=identity+provider+returned+no+email"},
+		{name: "missing email", missingEmail: true, wantSession: true, destination: "/app/home"},
 		{name: "unprovisioned", lookupErr: ErrPrincipalNotFound, destination: "/sign-in?from=app&sso_error=no+account+for+this+identity"},
 		{name: "lookup failed", lookupErr: errors.New("store unavailable"), destination: "/sign-in?from=app&sso_error=sso+sign-in+failed"},
 		{name: "denied", denied: true, destination: "/sign-in?from=app&sso_error=no+account+for+this+identity"},
@@ -76,8 +76,8 @@ func TestBrowserSSOAdmissionAndRedirects(t *testing.T) {
 			if callback.Code != http.StatusFound || callback.Header().Get("Location") != tc.destination {
 				t.Fatalf("callback = %d %q", callback.Code, callback.Header().Get("Location"))
 			}
-			if !tc.missingEmail && store.email != "person@example.invalid" {
-				t.Fatalf("SSO looked up %q", store.email)
+			if store.sso.Issuer != provider.URL || store.sso.Subject != "synthetic-user" {
+				t.Fatalf("SSO looked up %+v", store.sso)
 			}
 			for _, failure := range []error{tc.admissionErr, tc.lookupErr} {
 				if failure != nil && !errors.Is(failure, ErrPrincipalNotFound) && !strings.Contains(logs.String(), failure.Error()) {

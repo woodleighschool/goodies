@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"uuid"
 
 	"github.com/alexedwards/scs/v2"
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -26,14 +27,16 @@ var (
 	ErrVerifierMissing = errors.New("sso verifier missing")
 )
 
-// Config supplies the issuer, OAuth client and requested identity claims.
+// Config selects either a generic issuer or a single Microsoft Entra tenant.
 type Config struct {
-	IssuerURL    string
-	ClientID     string
-	ClientSecret string
-	RedirectURL  string
-	Scopes       []string
-	EmailClaim   string
+	IssuerURL     string
+	EntraTenantID string
+	ClientID      string
+	ClientSecret  string
+	RedirectURL   string
+	// Scopes and EmailClaim customize generic OIDC sign-in.
+	Scopes     []string
+	EmailClaim string
 }
 
 // Identity contains verified identity claims. Name and email are display values;
@@ -43,6 +46,8 @@ type Identity struct {
 	Subject string `json:"subject"`
 	Name    string `json:"name"`
 	Email   string `json:"email"`
+	// Entra is present only for a verified sign-in to the configured tenant.
+	Entra *EntraIdentity `json:"-"`
 }
 
 // Client binds authorization requests to an SCS browser session.
@@ -51,10 +56,24 @@ type Client struct {
 	oauth2     *oauth2.Config
 	verifier   *oidc.IDTokenVerifier
 	emailClaim string
+	tenantID   uuid.UUID
 }
 
 // New discovers the issuer and configures ID-token verification before returning.
 func New(ctx context.Context, sessions *scs.SessionManager, cfg Config) (*Client, error) {
+	var tenantID uuid.UUID
+	if cfg.EntraTenantID != "" {
+		if cfg.IssuerURL != "" || len(cfg.Scopes) != 0 || cfg.EmailClaim != "" {
+			return nil, errors.New("entra sign-in determines the issuer and scopes from the tenant")
+		}
+		id, err := entraID(cfg.EntraTenantID)
+		if err != nil {
+			return nil, fmt.Errorf("configure Entra tenant: %w", err)
+		}
+		tenantID = id
+		cfg.IssuerURL = "https://login.microsoftonline.com/" + id.String() + "/v2.0"
+		cfg.Scopes = []string{oidc.ScopeOpenID, "profile"}
+	}
 	if cfg.IssuerURL == "" {
 		return nil, ErrNotConfigured
 	}
@@ -81,6 +100,7 @@ func New(ctx context.Context, sessions *scs.SessionManager, cfg Config) (*Client
 		},
 		verifier:   provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}),
 		emailClaim: emailClaim,
+		tenantID:   tenantID,
 	}, nil
 }
 
@@ -138,5 +158,12 @@ func (c *Client) Complete(ctx context.Context, state, code string) (*Identity, e
 	}
 	name, _ := claims["name"].(string)
 	email, _ := claims[c.emailClaim].(string)
-	return &Identity{Issuer: idToken.Issuer, Subject: idToken.Subject, Name: strings.TrimSpace(name), Email: strings.TrimSpace(email)}, nil
+	identity := &Identity{Issuer: idToken.Issuer, Subject: idToken.Subject, Name: strings.TrimSpace(name), Email: strings.TrimSpace(email)}
+	if c.tenantID != uuid.Nil() {
+		identity.Entra, err = entraIdentity(c.tenantID, claims)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return identity, nil
 }

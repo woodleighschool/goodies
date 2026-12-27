@@ -4,7 +4,7 @@ import (
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/woodleighschool/goodies/auth/v2/authz"
+	"github.com/woodleighschool/goodies/auth/v3/authz"
 )
 
 // RegisterSchemas preserves authorization enums without coupling domain types to Huma.
