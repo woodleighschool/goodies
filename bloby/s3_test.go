@@ -1,41 +1,41 @@
 package bloby
 
 import (
+	"errors"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/aws/smithy-go"
 )
 
 const testS3TransferTTL = 17 * time.Minute
 
-func TestS3StoreSelectsUploadActionBySize(t *testing.T) {
+func TestS3ErrorsKeepDiagnosticsWithoutObjectNames(t *testing.T) {
 	t.Parallel()
-	store := newTestS3Store(t, time.Minute)
-
-	for _, tt := range []struct {
-		name          string
-		sizeBytes     int64
-		wantMultipart bool
-	}{
-		{name: "empty", sizeBytes: 0},
-		{name: "threshold", sizeBytes: 100 * 1024 * 1024},
-		{name: "above threshold", sizeBytes: 100*1024*1024 + 1, wantMultipart: true},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			content := declare("")
-			content.SizeBytes = tt.sizeBytes
-			action, err := store.beginUpload(t.Context(), "munki/packages/42/Installer.pkg", content)
-			if err != nil {
-				t.Fatalf("begin upload: %v", err)
-			}
-			multipart := action.Strategy == StrategyMultipart
-			if multipart != tt.wantMultipart || multipart == (action.Target != nil) {
-				t.Fatalf("action = %+v, want multipart %t", action, tt.wantMultipart)
-			}
-		})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		w.Header().Set("X-Amz-Request-Id", "request-42")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("<Error><Code>AccessDenied</Code><Message>Cannot delete _objects/7/private-report.pdf</Message></Error>"))
+	}))
+	defer server.Close()
+	store, err := newS3Store(t.Context(), S3Config{
+		Bucket: "test", Region: "us-east-1", Endpoint: server.URL, PathStyle: true, AccessKey: "test", SecretKey: "test",
+	}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = store.Delete(t.Context(), "_objects/7/private-report.pdf")
+	api, ok := errors.AsType[smithy.APIError](err)
+	if !ok || api.ErrorCode() != "AccessDenied" || !strings.Contains(err.Error(), "AccessDenied") ||
+		!strings.Contains(err.Error(), "request-42") || strings.Contains(err.Error(), "private-report") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 

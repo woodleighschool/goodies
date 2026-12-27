@@ -79,7 +79,7 @@ func (s *Service) sweepOrphans(ctx context.Context, before time.Time) {
 				continue
 			}
 			if err := s.backend.Delete(ctx, key); err != nil && !errors.Is(err, context.Canceled) {
-				s.logger.WarnContext(ctx, "orphan cleanup failed", "key", key, "err", err)
+				s.logger.WarnContext(ctx, "orphan cleanup failed", "object_id", id, "err", err)
 			}
 		}
 	}
@@ -105,7 +105,8 @@ func (s *Service) sweepOrphans(ctx context.Context, before time.Time) {
 			continue
 		}
 		for _, upload := range batch {
-			if id, ok := ownerID(upload.Key); ok {
+			id, ok := ownerID(upload.Key)
+			if ok {
 				owner, exists := owners[id]
 				if exists && owner.MultipartUploadID != nil && *owner.MultipartUploadID == upload.ID {
 					continue
@@ -113,7 +114,7 @@ func (s *Service) sweepOrphans(ctx context.Context, before time.Time) {
 			}
 			err := backend.AbortMultipartUpload(ctx, upload.Key, upload.ID)
 			if err != nil && !errors.Is(err, ErrMultipartUploadNotFound) && !errors.Is(err, context.Canceled) {
-				s.logger.WarnContext(ctx, "orphan cleanup failed", "key", upload.Key, "err", err)
+				s.logger.WarnContext(ctx, "orphan cleanup failed", "object_id", id, "err", err)
 			}
 		}
 	}

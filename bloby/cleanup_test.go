@@ -62,7 +62,7 @@ func eachCleanupBackend(t *testing.T, test func(t *testing.T, backend cleanupBac
 
 func (b cleanupBackend) put(t *testing.T, key, body string) {
 	t.Helper()
-	if err := b.service.backend.Put(t.Context(), key, strings.NewReader(body), declare(body), putOptions{}); err != nil {
+	if err := b.service.backend.write(t.Context(), key, "", []byte(body), declare(body)); err != nil {
 		t.Fatal(err)
 	}
 }

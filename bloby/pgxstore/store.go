@@ -176,13 +176,15 @@ RETURNING objects.id, objects.prefix, objects.filename, objects.content_type,
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[bloby.Object])
 }
 
-// ListUnreferenced reads the referencing columns from the catalog, because the
-// tables that attach objects belong to the consumer.
+// ListUnreferenced finds attachments through the consumer's foreign keys.
+// ON DELETE CASCADE marks dependent rows, such as temporary upload ownership,
+// that disappear with the object and do not keep it alive.
 func (s *Store) ListUnreferenced(ctx context.Context, prefixes []string, availableBefore time.Time, limit int) ([]bloby.Object, error) {
 	rows, err := s.pool.Query(ctx, `SELECT format('NOT EXISTS (SELECT 1 FROM %s AS referrer WHERE referrer.%I = objects.id)', fk.conrelid::regclass, referrer.attname)
 FROM pg_constraint AS fk
 JOIN pg_attribute AS referrer ON referrer.attrelid = fk.conrelid AND referrer.attnum = fk.conkey[1]
-WHERE fk.contype = 'f' AND fk.confrelid = 'storage_objects'::regclass AND cardinality(fk.conkey) = 1`)
+WHERE fk.contype = 'f' AND fk.confrelid = 'storage_objects'::regclass
+    AND fk.confdeltype <> 'c' AND cardinality(fk.conkey) = 1`)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +246,7 @@ func mutationError(err error) error {
 	case pgerrcode.UniqueViolation:
 		return bloby.ErrAlreadyExists
 	case pgerrcode.InvalidTextRepresentation, pgerrcode.NotNullViolation, pgerrcode.CheckViolation:
-		return fmt.Errorf("%w: %w", bloby.ErrInvalidInput, err)
+		return bloby.ErrInvalidInput
 	}
 	return err
 }

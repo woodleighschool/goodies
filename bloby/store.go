@@ -19,16 +19,13 @@ var ErrMultipartUploadNotFound = errors.New("storage multipart upload not found"
 // carries, and the backend refuses bytes that differ from it.
 type backend interface {
 	Open(ctx context.Context, key string) (io.ReadCloser, error)
-	Put(ctx context.Context, key string, r io.Reader, content Content, opts putOptions) error
+	write(ctx context.Context, key, contentType string, body []byte, content Content) error
 	Delete(ctx context.Context, key string) error
 	PresignGet(ctx context.Context, key string, ttl time.Duration, opts getOptions) (string, error)
 	PresignPut(ctx context.Context, key string, content Content, ttl time.Duration) (UploadTarget, error)
 	TransferOrigin() string
-	beginUpload(ctx context.Context, key string, content Content) (UploadAction, error)
-	// verify compares the backend's own record of the stored bytes with content.
-	verify(ctx context.Context, key string, content Content) error
-	// head returns up to n leading bytes.
-	head(ctx context.Context, key string, n int64) ([]byte, error)
+	// inspect checks the stored content and returns the leading bytes for type detection.
+	inspect(ctx context.Context, key string, content Content) ([]byte, error)
 	// expiredObjects lists the object keys last written before the cutoff.
 	expiredObjects(ctx context.Context, before time.Time) ([]string, error)
 }
@@ -55,11 +52,6 @@ type multipartBackend interface {
 type multipartUpload struct {
 	Key string
 	ID  string
-}
-
-// putOptions carries representation metadata to preserve with stored bytes.
-type putOptions struct {
-	ContentType string
 }
 
 // getOptions carries optional hints for a presigned read.

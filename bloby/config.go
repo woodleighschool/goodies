@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 )
 
@@ -23,11 +24,9 @@ type Config struct {
 	TransferTTL time.Duration
 	File        FileConfig
 	S3          S3Config
-	// ReferencedPrefixes lists the prefixes whose objects only have a purpose once
-	// a foreign key references them, such as an installer awaiting its package.
-	// Cleanup removes available objects under them that stayed unreferenced past
-	// the abandoned-upload age. Objects under other prefixes are kept, because a
-	// library users browse holds unreferenced objects on purpose.
+	// ReferencedPrefixes opts attachment-only prefixes into cleanup after the
+	// abandoned-upload age. Use NO ACTION or RESTRICT for saved attachments.
+	// ON DELETE CASCADE rows expire with their object. Omit browsable libraries.
 	ReferencedPrefixes []string
 }
 
@@ -67,7 +66,10 @@ func New(ctx context.Context, registry Registry, cfg Config, logger *slog.Logger
 			return nil, fmt.Errorf("%w: invalid referenced prefix %q", ErrInvalidInput, prefix)
 		}
 	}
-	return &Service{registry: registry, backend: backend, logger: logger, transferTTL: cfg.TransferTTL, referencedPrefixes: cfg.ReferencedPrefixes}, nil
+	return &Service{
+		registry: registry, backend: backend, logger: logger, transferTTL: cfg.TransferTTL,
+		referencedPrefixes: slices.Clone(cfg.ReferencedPrefixes),
+	}, nil
 }
 
 func newBackend(ctx context.Context, cfg Config) (backend, error) {

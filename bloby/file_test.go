@@ -2,11 +2,13 @@ package bloby
 
 import (
 	"bytes"
-	"context"
 	"encoding/hex"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,11 +16,32 @@ import (
 
 const testTransferTTL = 17 * time.Minute
 
-func TestFileStoreRejectsTraversal(t *testing.T) {
+func TestFileStoreConfinesTransfersToRoot(t *testing.T) {
 	t.Parallel()
 	store := newTestFileStore(t)
-	if err := store.Put(context.Background(), "../escape", strings.NewReader("x"), declare("x"), putOptions{}); err == nil {
-		t.Fatal("Put with traversal key returned nil error, want rejection")
+	outside := t.TempDir()
+	path := filepath.Join(outside, "original")
+	if err := os.WriteFile(path, []byte("kept"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(store.root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	const key = "link/original"
+	if f, err := store.Open(t.Context(), key); err == nil {
+		_ = f.Close()
+		t.Fatal("opened a file outside storage")
+	}
+	for _, name := range []string{"../escape", key} {
+		if err := store.put(name, strings.NewReader("x"), declare("x")); err == nil {
+			t.Fatalf("wrote outside storage through %q", name)
+		}
+	}
+	if err := store.Delete(t.Context(), key); err == nil {
+		t.Fatal("deleted a file outside storage")
+	}
+	if got, err := fs.ReadFile(os.DirFS(outside), "original"); err != nil || string(got) != "kept" {
+		t.Fatalf("external file changed: %q, %v", got, err)
 	}
 }
 
@@ -75,7 +98,7 @@ func TestFileStoreDeliversObjectDirectly(t *testing.T) {
 		AvailableAt: &now,
 		StorageKey:  &storageKey,
 	}
-	if err := store.Put(t.Context(), object.Key(), strings.NewReader("icon bytes"), declare("icon bytes"), putOptions{}); err != nil {
+	if err := store.put(object.Key(), strings.NewReader("icon bytes"), declare("icon bytes")); err != nil {
 		t.Fatalf("Put: %v", err)
 	}
 
@@ -107,7 +130,7 @@ func TestFileStorePresignGetProducesBlobCapability(t *testing.T) {
 	issuedAfter := time.Now()
 
 	rawURL, err := store.PresignGet(
-		context.Background(),
+		t.Context(),
 		"munki/icons/7/App Icon.png",
 		0,
 		getOptions{ContentType: "image/png"},
@@ -148,7 +171,7 @@ func TestFileStorePresignPutProducesUploadTarget(t *testing.T) {
 	content := declare("installer bytes")
 
 	target, err := store.PresignPut(
-		context.Background(),
+		t.Context(),
 		"munki/packages/42/Installer.pkg",
 		content,
 		0,
@@ -189,19 +212,14 @@ func TestFileStorePresignPutProducesUploadTarget(t *testing.T) {
 
 func TestNewRejectsUnknownKind(t *testing.T) {
 	t.Parallel()
-	if _, err := newBackend(context.Background(), Config{Kind: "bogus"}); err == nil {
+	if _, err := newBackend(t.Context(), Config{Kind: "bogus", TransferTTL: time.Minute}); err == nil {
 		t.Fatal("New with unknown kind returned nil error")
 	}
 }
 
 func newTestFileStore(t *testing.T) *fileStore {
 	t.Helper()
-	return newTestFileStoreAt(t, t.TempDir())
-}
-
-func newTestFileStoreAt(t *testing.T, root string) *fileStore {
-	t.Helper()
-	store, err := newFileStore(root, "https://woodstar.example", testCapabilityKeyHex, testTransferTTL)
+	store, err := newFileStore(t.TempDir(), "https://woodstar.example", testCapabilityKeyHex, testTransferTTL)
 	if err != nil {
 		t.Fatalf("newFileStore: %v", err)
 	}

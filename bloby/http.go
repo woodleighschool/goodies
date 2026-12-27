@@ -1,7 +1,9 @@
 package bloby
 
 import (
+	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -46,9 +48,9 @@ func (h transferHandler) get(w http.ResponseWriter, r *http.Request) {
 		w,
 		r,
 		claims.Key,
-		serveOptions{ContentType: claims.ContentType},
+		serveOptions{ContentType: claims.ContentType, CacheControl: claims.CacheControl},
 	); err != nil {
-		h.logError(r, "get-storage-object", err, "key", claims.Key)
+		h.logError(r, "get-storage-object", claims.Key, err)
 	}
 }
 
@@ -58,24 +60,40 @@ func (h transferHandler) put(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	content := Content{SizeBytes: claims.SizeBytes, SHA256: claims.SHA256}
-	err := h.store.Put(r.Context(), claims.Key, r.Body, content, putOptions{})
+	err := h.store.put(claims.Key, uploadBody{r}, content)
 	switch {
 	case errors.Is(err, ErrContentMismatch):
 		w.WriteHeader(http.StatusBadRequest)
 	case err != nil:
-		h.logError(r, "put-storage-object", err, "key", claims.Key)
+		h.logError(r, "put-storage-object", claims.Key, err)
 		w.WriteHeader(http.StatusInternalServerError)
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
-func (h transferHandler) logError(r *http.Request, operation string, err error, attrs ...any) {
-	args := make([]any, 0, 6+len(attrs))
-	args = append(args, "operation", operation, "status", http.StatusInternalServerError)
-	args = append(args, attrs...)
-	args = append(args, "err", err)
-	h.logger.ErrorContext(r.Context(), "storage blob handler failed", args...)
+// HTTP/1 and HTTP/2 report different read errors on disconnect. Classify
+// them here so cancellation cannot mask a failure writing to storage.
+type uploadBody struct{ request *http.Request }
+
+func (b uploadBody) Read(p []byte) (int, error) {
+	n, err := b.request.Body.Read(p)
+	if err != nil && err != io.EOF && b.request.Context().Err() == context.Canceled {
+		return n, context.Canceled
+	}
+	return n, err
+}
+
+func (h transferHandler) logError(r *http.Request, operation, key string, err error) {
+	logger := h.logger.With("operation", operation)
+	if id, ok := ownerID(key); ok {
+		logger = logger.With("object_id", id)
+	}
+	if r.Context().Err() == context.Canceled && errors.Is(err, context.Canceled) {
+		logger.DebugContext(r.Context(), "storage transfer canceled", "err", err)
+		return
+	}
+	logger.ErrorContext(r.Context(), "storage transfer failed", "status", http.StatusInternalServerError, "err", err)
 }
 
 func (h transferHandler) verify(

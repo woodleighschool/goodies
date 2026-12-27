@@ -1,7 +1,9 @@
 package bloby
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -12,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 )
@@ -24,14 +25,6 @@ type fileStore struct {
 	transferOrigin string
 	capabilityKey  []byte
 	ttl            time.Duration
-}
-
-func (s *fileStore) beginUpload(ctx context.Context, key string, content Content) (UploadAction, error) {
-	target, err := s.PresignPut(ctx, key, content, 0)
-	if err != nil {
-		return UploadAction{}, err
-	}
-	return UploadAction{Strategy: StrategyDirectPut, Target: &target}, nil
 }
 
 func newFileStore(root, baseURL, capabilityKeyHex string, ttl time.Duration) (*fileStore, error) {
@@ -58,7 +51,7 @@ func newFileStore(root, baseURL, capabilityKeyHex string, ttl time.Duration) (*f
 		root:           abs,
 		baseURL:        baseURL,
 		transferOrigin: origin,
-		capabilityKey:  slices.Clone(capabilityKey),
+		capabilityKey:  capabilityKey,
 		ttl:            ttl,
 	}, nil
 }
@@ -67,16 +60,16 @@ func (s *fileStore) TransferOrigin() string {
 	return s.transferOrigin
 }
 
-// resolve maps a storage key to a path under root, rejecting traversal.
-func (s *fileStore) resolve(key string) (string, error) {
-	if slices.Contains(strings.Split(key, "/"), "..") {
-		return "", fmt.Errorf("invalid storage key %q", key)
+// Storage paths contain the uploader's filename. Keep the failed operation
+// and its cause without sending the path to application logs.
+func fileError(err error) error {
+	if e, ok := errors.AsType[*fs.PathError](err); ok {
+		return fmt.Errorf("%s: %w", e.Op, e.Err)
 	}
-	path := filepath.Join(s.root, filepath.FromSlash(key))
-	if path != s.root && !strings.HasPrefix(path, s.root+string(os.PathSeparator)) {
-		return "", fmt.Errorf("invalid storage key %q", key)
+	if e, ok := errors.AsType[*os.LinkError](err); ok {
+		return fmt.Errorf("%s: %w", e.Op, e.Err)
 	}
-	return path, nil
+	return err
 }
 
 func (s *fileStore) Open(_ context.Context, key string) (io.ReadCloser, error) {
@@ -88,73 +81,64 @@ func (s *fileStore) Open(_ context.Context, key string) (io.ReadCloser, error) {
 }
 
 func (s *fileStore) openFile(key string) (*os.File, error) {
-	path, err := s.resolve(key)
-	if err != nil {
-		return nil, err
-	}
-	f, err := os.Open(path) //nolint:gosec // resolve confines the path to the configured storage root.
+	f, err := os.OpenInRoot(s.root, key)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrObjectNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("open %q: %w", key, err)
+		return nil, fileError(err)
 	}
 	return f, nil
 }
 
-// Put writes beside the destination and renames into place only once the body
-// matched content, so a key never holds anything but its declared bytes.
-func (s *fileStore) Put(_ context.Context, key string, r io.Reader, content Content, _ putOptions) error {
-	path, err := s.resolve(key)
+func (s *fileStore) write(_ context.Context, key, _ string, body []byte, content Content) error {
+	return s.put(key, bytes.NewReader(body), content)
+}
+
+// Only publish the temporary file after its size and digest match the declaration.
+func (s *fileStore) put(key string, r io.Reader, content Content) error {
+	root, err := os.OpenRoot(s.root)
 	if err != nil {
-		return err
+		return fileError(err)
 	}
-	dir := filepath.Dir(path)
-	// #nosec G703 -- path comes from resolve, which rejects traversal and
-	// constrains keys to the configured storage root.
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return fmt.Errorf("create dir for %q: %w", key, err)
+	defer func() { _ = root.Close() }()
+	dir := filepath.Dir(key)
+	if err := root.MkdirAll(dir, 0o750); err != nil {
+		return fileError(err)
 	}
-	tmp, err := os.CreateTemp(dir, ".upload-*")
+	tmpName := filepath.Join(dir, ".upload-"+rand.Text())
+	tmp, err := root.OpenFile(tmpName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return fmt.Errorf("create temp for %q: %w", key, err)
+		return fileError(err)
 	}
-	tmpName := tmp.Name()
-	defer func() { _ = os.Remove(tmpName) }()
+	defer func() { _ = root.Remove(tmpName) }()
 	sum := sha256.New()
 	// One byte past the declaration exposes an oversized body without storing it.
 	written, err := io.Copy(io.MultiWriter(tmp, sum), io.LimitReader(r, content.SizeBytes+1))
 	if err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("write %q: %w", key, err)
+		return fileError(err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close %q: %w", key, err)
+		return fileError(err)
 	}
 	if written != content.SizeBytes || hex.EncodeToString(sum.Sum(nil)) != content.SHA256 {
 		return contentMismatch("body is not the declared %d bytes", content.SizeBytes)
 	}
-	// #nosec G703 -- tmpName is created under the already-resolved storage dir.
-	if err := os.Chmod(tmpName, 0o600); err != nil {
-		return fmt.Errorf("chmod %q: %w", key, err)
-	}
-	// #nosec G703 -- path comes from resolve, which keeps writes under root.
-	if err := os.Rename(tmpName, path); err != nil {
-		return fmt.Errorf("commit %q: %w", key, err)
-	}
-	return nil
+	return fileError(root.Rename(tmpName, key))
 }
 
 func (s *fileStore) Delete(_ context.Context, key string) error {
-	path, err := s.resolve(key)
+	root, err := os.OpenRoot(s.root)
 	if err != nil {
-		return err
+		return fileError(err)
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("delete %q: %w", key, err)
+	defer func() { _ = root.Close() }()
+	if err := root.Remove(key); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fileError(err)
 	}
-	// Prune the now-empty parent directory; ignore if it has siblings.
-	_ = os.Remove(filepath.Dir(path))
+	// The parent can still hold an in-flight upload.
+	_ = root.Remove(filepath.Dir(key))
 	return nil
 }
 
@@ -165,10 +149,11 @@ func (s *fileStore) PresignGet(
 	opts getOptions,
 ) (string, error) {
 	return s.blobURL(capabilityClaims{
-		Op:          capabilityGet,
-		Key:         key,
-		Exp:         time.Now().Add(s.expires(ttl)).Unix(),
-		ContentType: opts.ContentType,
+		Op:           capabilityGet,
+		Key:          key,
+		Exp:          time.Now().Add(s.expires(ttl)).Unix(),
+		ContentType:  opts.ContentType,
+		CacheControl: opts.CacheControl,
 	})
 }
 
@@ -218,37 +203,23 @@ func (s *fileStore) expires(ttl time.Duration) time.Duration {
 	return ttlOrDefault(ttl, s.ttl)
 }
 
-// verify checks the stored size. Put admits only bytes with the declared
-// SHA-256, so a file of the right size is the declared content.
-func (s *fileStore) verify(_ context.Context, key string, content Content) error {
-	path, err := s.resolve(key)
-	if err != nil {
-		return err
-	}
-	info, err := os.Stat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return ErrObjectNotFound
-	}
-	if err != nil {
-		return fmt.Errorf("stat %q: %w", key, err)
-	}
-	if info.Size() != content.SizeBytes {
-		return contentMismatch("storage holds %d bytes, declared %d", info.Size(), content.SizeBytes)
-	}
-	return nil
-}
-
-func (s *fileStore) head(_ context.Context, key string, n int64) ([]byte, error) {
+// put already verified the digest. Use one open file for both the size
+// check and type detection so deletion cannot race a second open.
+func (s *fileStore) inspect(_ context.Context, key string, content Content) ([]byte, error) {
 	file, err := s.openFile(key)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = file.Close() }()
-	head, err := io.ReadAll(io.LimitReader(file, n))
+	info, err := file.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("read %q: %w", key, err)
+		return nil, fileError(err)
 	}
-	return head, nil
+	if info.Size() != content.SizeBytes {
+		return nil, contentMismatch("storage holds %d bytes, declared %d", info.Size(), content.SizeBytes)
+	}
+	head, err := io.ReadAll(io.LimitReader(file, contentTypeHeadBytes))
+	return head, fileError(err)
 }
 
 func (s *fileStore) expiredObjects(ctx context.Context, before time.Time) ([]string, error) {
@@ -283,5 +254,5 @@ func (s *fileStore) expiredObjects(ctx context.Context, before time.Time) ([]str
 		}
 		return nil
 	})
-	return keys, err
+	return keys, fileError(err)
 }

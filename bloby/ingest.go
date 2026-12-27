@@ -10,6 +10,8 @@ import (
 	"github.com/gabriel-vasile/mimetype"
 )
 
+const s3MultipartThreshold = 100 << 20
+
 // S3 limits each multipart upload to 10,000 parts.
 const s3MaximumMultipartParts = 10_000
 
@@ -24,21 +26,17 @@ func (s *Service) Begin(
 	filename string,
 	content Content,
 ) (*Object, UploadAction, error) {
+	if _, ok := s.backend.(multipartBackend); !ok || content.SizeBytes <= s3MultipartThreshold {
+		return s.BeginDirect(ctx, prefix, filename, content)
+	}
 	object, err := s.createPending(ctx, prefix, filename, content)
 	if err != nil {
 		return nil, UploadAction{}, err
 	}
-
-	action, err := s.backend.beginUpload(ctx, object.key(), content)
-	if err != nil {
+	if err := s.createMultipart(ctx, object); err != nil {
 		return nil, UploadAction{}, errors.Join(err, s.Delete(ctx, object.ID, prefix))
 	}
-	if action.Strategy == StrategyMultipart {
-		if err := s.createMultipart(ctx, object); err != nil {
-			return nil, UploadAction{}, errors.Join(err, s.Delete(ctx, object.ID, prefix))
-		}
-	}
-	return object, action, nil
+	return object, UploadAction{Strategy: StrategyMultipart}, nil
 }
 
 // BeginDirect reserves an object for the declared content and returns a single
@@ -74,7 +72,7 @@ func (s *Service) Write(ctx context.Context, prefix, filename, contentType strin
 	if err != nil {
 		return nil, err
 	}
-	if err := s.backend.Put(ctx, object.key(), bytes.NewReader(body), content, putOptions{ContentType: contentType}); err != nil {
+	if err := s.backend.write(ctx, object.key(), contentType, body, content); err != nil {
 		s.DeleteUnreferenced(ctx, object.ID)
 		return nil, err
 	}
@@ -137,7 +135,7 @@ func (s *Service) Finalize(
 		}
 	}
 	started := time.Now()
-	head, err := s.inspect(ctx, object.key(), content)
+	head, err := s.backend.inspect(ctx, object.key(), content)
 	if errors.Is(err, ErrObjectNotFound) {
 		return nil, fmt.Errorf("%w: upload has not arrived: %w", ErrInvalidInput, err)
 	}
@@ -150,18 +148,6 @@ func (s *Service) Finalize(
 	}
 	s.logger.DebugContext(ctx, "storage object published", "object_id", object.ID, "size_bytes", content.SizeBytes, "duration_ms", time.Since(started).Milliseconds())
 	return available, nil
-}
-
-// inspect checks the stored bytes against content and returns the leading
-// bytes that identify their type.
-func (s *Service) inspect(ctx context.Context, key string, content Content) ([]byte, error) {
-	if err := s.backend.verify(ctx, key, content); err != nil {
-		return nil, err
-	}
-	if content.SizeBytes == 0 {
-		return nil, nil
-	}
-	return s.backend.head(ctx, key, contentTypeHeadBytes)
 }
 
 func (s *Service) createMultipart(ctx context.Context, object *Object) error {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -25,20 +26,31 @@ type s3Store struct {
 	presigner      *s3.PresignClient
 }
 
-var _ multipartBackend = (*s3Store)(nil)
+// Provider messages can echo object keys and transport errors include the
+// request URL. Preserve the SDK error for inspection without logging either.
+type s3RequestError struct{ err error }
 
-const s3MultipartThreshold = 100 * 1024 * 1024
+func (e s3RequestError) Unwrap() error { return e.err }
 
-func (s *s3Store) beginUpload(ctx context.Context, key string, content Content) (UploadAction, error) {
-	if content.SizeBytes > s3MultipartThreshold {
-		return UploadAction{Strategy: StrategyMultipart}, nil
+func (e s3RequestError) Error() string {
+	op := "S3"
+	if request, ok := errors.AsType[*smithy.OperationError](e.err); ok {
+		op += " " + request.Operation()
 	}
-	target, err := s.PresignPut(ctx, key, content, 0)
-	if err != nil {
-		return UploadAction{}, err
+	if api, ok := errors.AsType[smithy.APIError](e.err); ok {
+		message := op + ": " + api.ErrorCode()
+		if response, ok := errors.AsType[s3.ResponseError](e.err); ok && response.ServiceRequestID() != "" {
+			message += " (request " + response.ServiceRequestID() + ")"
+		}
+		return message
 	}
-	return UploadAction{Strategy: StrategyDirectPut, Target: &target}, nil
+	if transport, ok := errors.AsType[*url.Error](e.err); ok {
+		return op + ": " + transport.Err.Error()
+	}
+	return e.err.Error()
 }
+
+var _ multipartBackend = (*s3Store)(nil)
 
 func newS3Store(ctx context.Context, cfg S3Config, transferTTL time.Duration) (*s3Store, error) {
 	// Bloby names the checksum on every write and compares checksums itself, so
@@ -122,29 +134,23 @@ func (s *s3Store) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 		return nil, ErrObjectNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("get %q: %w", key, err)
+		return nil, s3RequestError{err}
 	}
 	return output.Body, nil
 }
 
-// Put buffers the body to make it seekable for signing. The presigned upload
-// path is the norm for large objects; server-side Put is for modest writes.
-func (s *s3Store) Put(ctx context.Context, key string, r io.Reader, content Content, opts putOptions) error {
-	body, err := io.ReadAll(r)
-	if err != nil {
-		return fmt.Errorf("read body for %q: %w", key, err)
-	}
+func (s *s3Store) write(ctx context.Context, key, contentType string, body []byte, content Content) error {
 	input := &s3.PutObjectInput{
 		Bucket:         aws.String(s.bucket),
 		Key:            aws.String(key),
 		Body:           bytes.NewReader(body),
 		ChecksumSHA256: aws.String(base64Digest(content.SHA256)),
 	}
-	if opts.ContentType != "" {
-		input.ContentType = aws.String(opts.ContentType)
+	if contentType != "" {
+		input.ContentType = aws.String(contentType)
 	}
 	if _, err := s.client.PutObject(ctx, input); err != nil {
-		return fmt.Errorf("put %q: %w", key, err)
+		return s3RequestError{err}
 	}
 	return nil
 }
@@ -154,7 +160,7 @@ func (s *s3Store) Delete(ctx context.Context, key string) error {
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(key),
 	}); err != nil {
-		return fmt.Errorf("delete %q: %w", key, err)
+		return s3RequestError{err}
 	}
 	return nil
 }
@@ -177,7 +183,7 @@ func (s *s3Store) PresignGet(
 	}
 	output, err := s.presigner.PresignGetObject(ctx, input, s.expires(ttl))
 	if err != nil {
-		return "", fmt.Errorf("presign get %q: %w", key, err)
+		return "", s3RequestError{err}
 	}
 	return output.URL, nil
 }
@@ -198,7 +204,7 @@ func (s *s3Store) PresignPut(
 	}
 	output, err := s.presigner.PresignPutObject(ctx, input, s.expires(ttl))
 	if err != nil {
-		return UploadTarget{}, fmt.Errorf("presign put %q: %w", key, err)
+		return UploadTarget{}, s3RequestError{err}
 	}
 	return UploadTarget{
 		URL:     output.URL,
@@ -217,11 +223,11 @@ func (s *s3Store) CreateMultipartUpload(ctx context.Context, key string) (string
 		ChecksumType:      types.ChecksumTypeFullObject,
 	})
 	if err != nil {
-		return "", fmt.Errorf("create multipart upload for %q: %w", key, err)
+		return "", s3RequestError{err}
 	}
 	uploadID := aws.ToString(output.UploadId)
 	if uploadID == "" {
-		return "", fmt.Errorf("create multipart upload for %q: provider returned an empty upload ID", key)
+		return "", errors.New("create multipart upload: provider returned an empty upload ID")
 	}
 	return uploadID, nil
 }
@@ -242,7 +248,7 @@ func (s *s3Store) PresignMultipartPart(
 		ChecksumCRC64NVME: aws.String(base64Digest(crc64nvme)),
 	}, s.expires(ttl))
 	if err != nil {
-		return UploadTarget{}, fmt.Errorf("presign multipart part %d for %q: %w", partNumber, key, err)
+		return UploadTarget{}, s3RequestError{err}
 	}
 	return UploadTarget{
 		URL:     output.URL,
@@ -270,7 +276,7 @@ func (s *s3Store) CompleteMultipartUpload(ctx context.Context, key, uploadID str
 			return ErrMultipartUploadNotFound
 		}
 		if err != nil {
-			return fmt.Errorf("list multipart parts for %q: %w", key, err)
+			return s3RequestError{err}
 		}
 		for _, part := range page.Parts {
 			total += aws.ToInt64(part.Size)
@@ -299,7 +305,7 @@ func (s *s3Store) CompleteMultipartUpload(ctx context.Context, key, uploadID str
 		return ErrMultipartUploadNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("complete multipart upload for %q: %w", key, err)
+		return s3RequestError{err}
 	}
 	return nil
 }
@@ -314,7 +320,7 @@ func (s *s3Store) AbortMultipartUpload(ctx context.Context, key string, uploadID
 		return ErrMultipartUploadNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("abort multipart upload for %q: %w", key, err)
+		return s3RequestError{err}
 	}
 	return nil
 }
@@ -332,7 +338,7 @@ func (s *s3Store) verify(ctx context.Context, key string, content Content) error
 		return ErrObjectNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("head %q: %w", key, err)
+		return s3RequestError{err}
 	}
 	if size := aws.ToInt64(object.ContentLength); size != content.SizeBytes {
 		return contentMismatch("storage holds %d bytes, declared %d", size, content.SizeBytes)
@@ -353,26 +359,29 @@ func (s *s3Store) verify(ctx context.Context, key string, content Content) error
 		}
 	}
 	if !verified {
-		return fmt.Errorf("verify %q: storage reported no full-object SHA-256 or CRC64NVME", key)
+		return errors.New("storage reported no full-object SHA-256 or CRC64NVME")
 	}
 	return nil
 }
 
-func (s *s3Store) head(ctx context.Context, key string, n int64) ([]byte, error) {
+func (s *s3Store) inspect(ctx context.Context, key string, content Content) ([]byte, error) {
+	if err := s.verify(ctx, key, content); err != nil || content.SizeBytes == 0 {
+		return nil, err
+	}
 	output, err := s.client.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(key),
-		Range:  aws.String(fmt.Sprintf("bytes=0-%d", n-1)),
+		Range:  aws.String(fmt.Sprintf("bytes=0-%d", contentTypeHeadBytes-1)),
 	})
 	if s3NotFound(err) {
 		return nil, ErrObjectNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("get head of %q: %w", key, err)
+		return nil, s3RequestError{err}
 	}
-	head, readErr := io.ReadAll(io.LimitReader(output.Body, n))
+	head, readErr := io.ReadAll(io.LimitReader(output.Body, contentTypeHeadBytes))
 	if err := errors.Join(readErr, output.Body.Close()); err != nil {
-		return nil, fmt.Errorf("read head of %q: %w", key, err)
+		return nil, fmt.Errorf("read object header: %w", err)
 	}
 	return head, nil
 }
@@ -424,7 +433,7 @@ func (s *s3Store) expiredObjects(ctx context.Context, before time.Time) ([]strin
 	for objects.HasMorePages() {
 		page, err := objects.NextPage(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("list objects: %w", err)
+			return nil, s3RequestError{err}
 		}
 		for _, object := range page.Contents {
 			if object.LastModified != nil && object.LastModified.Before(before) {
@@ -441,7 +450,7 @@ func (s *s3Store) expiredUploads(ctx context.Context, before time.Time) ([]multi
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("list incomplete uploads: %w", err)
+			return nil, s3RequestError{err}
 		}
 		for _, upload := range page.Uploads {
 			if upload.Initiated != nil && upload.Initiated.Before(before) {

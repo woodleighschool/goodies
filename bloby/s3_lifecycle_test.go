@@ -509,11 +509,16 @@ func TestS3FinalizeTrustsOnlyAMatchingProviderChecksum(t *testing.T) {
 	}
 }
 
-func TestS3BeginCreatesFullObjectChecksumUpload(t *testing.T) {
+func TestS3BeginSelectsUploadBySize(t *testing.T) {
 	service, fixture := newS3Fixture(t)
 	registry := memoryRegistryOf(t, service)
 	content := declare("installer")
-	content.SizeBytes = s3MultipartThreshold + 1
+	content.SizeBytes = 100 << 20
+	_, direct, err := service.Begin(t.Context(), "munki/packages", "Installer.pkg", content)
+	if err != nil || direct.Strategy != StrategyDirectPut || direct.Target == nil {
+		t.Fatalf("100 MiB upload: %#v, %v", direct, err)
+	}
+	content.SizeBytes++
 	object, action, err := service.Begin(t.Context(), "munki/packages", "Installer.pkg", content)
 	if err != nil {
 		t.Fatal(err)

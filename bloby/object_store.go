@@ -56,7 +56,7 @@ type Registry interface {
 	ClaimExpiredPending(ctx context.Context, updatedBefore, retryBefore time.Time, limit int) ([]Object, error)
 	DeleteExpiredPending(ctx context.Context, id int64) error
 	// ListUnreferenced returns available objects under the prefixes, finalized
-	// before the cutoff, that no foreign key references.
+	// before the cutoff, that no attachment retains.
 	ListUnreferenced(ctx context.Context, prefixes []string, availableBefore time.Time, limit int) ([]Object, error)
 }
 

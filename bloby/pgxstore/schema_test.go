@@ -206,7 +206,8 @@ func TestSchemaRejectsIncompleteObjectStates(t *testing.T) {
 	if _, err := registry.MarkAvailable(ctx, other.ID, "text/plain", key); !errors.Is(err, bloby.ErrAlreadyExists) {
 		t.Fatalf("duplicate storage key error = %v, want already exists", err)
 	}
-	if _, err := registry.CreatePending(ctx, "documents", "malformed.txt", bloby.Content{SizeBytes: 1, SHA256: "invalid", CRC64NVME: "invalid"}); !errors.Is(err, bloby.ErrInvalidInput) {
-		t.Fatalf("malformed declaration error = %v, want invalid input", err)
+	_, err = registry.CreatePending(ctx, "documents", "malformed.txt", bloby.Content{SizeBytes: 1, SHA256: "invalid", CRC64NVME: "invalid"})
+	if !errors.Is(err, bloby.ErrInvalidInput) || err.Error() != bloby.ErrInvalidInput.Error() {
+		t.Fatalf("malformed declaration error = %v, want invalid input without database details", err)
 	}
 }

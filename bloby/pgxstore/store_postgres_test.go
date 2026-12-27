@@ -100,37 +100,14 @@ func TestRegistryLifecycleAndListing(t *testing.T) {
 	}
 }
 
-func TestRegistryDeletePreservesReferencedObject(t *testing.T) {
-	db, ctx := openTestDatabase(t)
-	objects := pgxstore.New(db)
-	object, err := objects.CreatePending(ctx, "documents/reports", "report.pdf", declare(t, "report"))
-	if err != nil {
-		t.Fatalf("create object: %v", err)
-	}
-	if _, err := db.Exec(ctx, `CREATE TABLE object_references (
-        object_id BIGINT PRIMARY KEY REFERENCES storage_objects(id) ON DELETE RESTRICT
-    )`); err != nil {
-		t.Fatalf("create reference table: %v", err)
-	}
-	if _, err := db.Exec(ctx, `INSERT INTO object_references (object_id) VALUES ($1)`, object.ID); err != nil {
-		t.Fatalf("reference object: %v", err)
-	}
-
-	if _, err := objects.Delete(ctx, object.ID); !errors.Is(err, bloby.ErrConflict) {
-		t.Fatalf("delete error = %v, want ErrConflict", err)
-	}
-	if _, err := objects.GetByID(ctx, object.ID); err != nil {
-		t.Fatalf("get referenced object: %v", err)
-	}
-}
-
 func TestRegistryListsUnreferencedAvailableObjectsByPrefix(t *testing.T) {
 	db, ctx := openTestDatabase(t)
 	registry := pgxstore.New(db)
 	// Consumers own the referencing tables, under any names and columns.
 	for _, table := range []string{
 		`CREATE TABLE packages (installer_object_id BIGINT REFERENCES storage_objects(id) ON DELETE RESTRICT)`,
-		`CREATE TABLE "Software Titles" ("Icon Object" BIGINT REFERENCES storage_objects(id) ON DELETE RESTRICT)`,
+		`CREATE TABLE "Software Titles" ("Icon Object" BIGINT REFERENCES storage_objects(id))`,
+		`CREATE TABLE uploads (object_id BIGINT PRIMARY KEY REFERENCES storage_objects(id) ON DELETE CASCADE)`,
 	} {
 		if _, err := db.Exec(ctx, table); err != nil {
 			t.Fatalf("create reference table: %v", err)
@@ -152,7 +129,7 @@ func TestRegistryListsUnreferencedAvailableObjectsByPrefix(t *testing.T) {
 	}
 	abandoned := publish("munki/installers", "abandoned.pkg", 48*time.Hour)
 	attached := publish("munki/installers", "attached.pkg", 48*time.Hour)
-	publish("munki/installers", "recent.pkg", time.Hour)
+	recent := publish("munki/installers", "recent.pkg", time.Hour)
 	icon := publish("munki/icons", "attached.png", 48*time.Hour)
 	publish("munki/library", "browsable.png", 48*time.Hour)
 	if _, err := registry.CreatePending(ctx, "munki/installers", "pending.pkg", declare(t, "pending")); err != nil {
@@ -164,6 +141,9 @@ func TestRegistryListsUnreferencedAvailableObjectsByPrefix(t *testing.T) {
 	if _, err := db.Exec(ctx, `INSERT INTO "Software Titles" VALUES ($1)`, icon); err != nil {
 		t.Fatalf("reference icon: %v", err)
 	}
+	if _, err := db.Exec(ctx, `INSERT INTO uploads VALUES ($1), ($2), ($3)`, abandoned, attached, recent); err != nil {
+		t.Fatal(err)
+	}
 
 	objects, err := registry.ListUnreferenced(ctx, []string{"munki/installers", "munki/icons"}, time.Now().Add(-24*time.Hour), 100)
 	if err != nil {
@@ -171,6 +151,17 @@ func TestRegistryListsUnreferencedAvailableObjectsByPrefix(t *testing.T) {
 	}
 	if len(objects) != 1 || objects[0].ID != abandoned {
 		t.Fatalf("unreferenced objects = %#v, want only %d", objects, abandoned)
+	}
+
+	// An attachment can commit between listing and deletion.
+	if _, err := db.Exec(ctx, `INSERT INTO packages VALUES ($1)`, abandoned); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.Delete(ctx, abandoned); !errors.Is(err, bloby.ErrConflict) {
+		t.Fatalf("late attachment lost: %v", err)
+	}
+	if _, err := registry.GetByID(ctx, abandoned); err != nil {
+		t.Fatalf("read attached object: %v", err)
 	}
 }
 

@@ -2,6 +2,8 @@ package bloby
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -11,24 +13,22 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
-func TestBlobGetServesBytesAndRanges(t *testing.T) {
+func TestDownloadURLServesBytesAndRanges(t *testing.T) {
 	t.Parallel()
-	store := newTransferTestFileStore(t)
-	const key = "munki/packages/1/Installer.pkg"
-	if err := store.Put(t.Context(), key, strings.NewReader("0123456789"), declare("0123456789"), putOptions{}); err != nil {
+	service, _ := newFileService(t)
+	object, err := service.Write(t.Context(), "munki/packages", "Zoom 7 (84650).pkg", "application/octet-stream", []byte("0123456789"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(newBlobTestRouter(store))
-	t.Cleanup(server.Close)
-	token := signBlobCapability(t, capabilityClaims{
-		Op:          capabilityGet,
-		Key:         key,
-		Exp:         time.Now().Add(time.Minute).Unix(),
-		ContentType: "application/octet-stream",
-	})
+	const policy = "private, max-age=60"
+	link, err := service.DownloadURL(t.Context(), *object, time.Minute, DeliveryOptions{CacheControl: policy})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		name         string
 		rangeHeader  string
@@ -40,74 +40,39 @@ func TestBlobGetServesBytesAndRanges(t *testing.T) {
 		{name: "byte range", rangeHeader: "bytes=2-5", status: http.StatusPartialContent, body: "2345", contentRange: "bytes 2-5/10"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/storage/"+key+"?cap="+token, nil)
-			if err != nil {
-				t.Fatal(err)
+			// Clients may send literal parentheses for an escaped filename.
+			target := link
+			if test.rangeHeader != "" {
+				target = strings.NewReplacer("%28", "(", "%29", ")").Replace(link)
 			}
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
 			req.Header.Set("Range", test.rangeHeader)
-			response, err := server.Client().Do(req)
-			if err != nil {
-				t.Fatal(err)
+			rec := httptest.NewRecorder()
+			service.TransferHandler().ServeHTTP(rec, req)
+			if rec.Code != test.status || rec.Body.String() != test.body {
+				t.Fatalf("response = %d/%q, want %d/%q", rec.Code, rec.Body.String(), test.status, test.body)
 			}
-			defer func() { _ = response.Body.Close() }()
-			body, err := io.ReadAll(response.Body)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if response.StatusCode != test.status || string(body) != test.body {
-				t.Fatalf("response = %d/%q, want %d/%q", response.StatusCode, body, test.status, test.body)
-			}
-			if got := response.Header.Get("Content-Range"); got != test.contentRange {
-				t.Fatalf("Content-Range = %q, want %q", got, test.contentRange)
-			}
-			if got := response.Header.Get("Content-Type"); got != "application/octet-stream" {
-				t.Fatalf("Content-Type = %q", got)
+			for header, want := range map[string]string{
+				"Content-Range": test.contentRange, "Content-Type": object.ContentType, "Cache-Control": policy,
+			} {
+				if got := rec.Header().Get(header); got != want {
+					t.Errorf("%s = %q, want %q", header, got, want)
+				}
 			}
 		})
 	}
 }
 
-func TestBlobGetAcceptsEquivalentEscapingForSignedKey(t *testing.T) {
-	t.Parallel()
-
-	store := newTransferTestFileStore(t)
-	const key = "munki/packages/38/Zoom-7.1.5 (84650).pkg"
-	if err := store.Put(t.Context(), key, strings.NewReader("zoom"), declare("zoom"), putOptions{}); err != nil {
-		t.Fatalf("Put: %v", err)
-	}
-	token := signBlobCapability(t, capabilityClaims{
-		Op:  capabilityGet,
-		Key: key,
-		Exp: time.Now().Add(time.Minute).Unix(),
-	})
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequestWithContext(
-		t.Context(),
-		http.MethodGet,
-		"/storage/munki/packages/38/Zoom-7.1.5%20(84650).pkg?cap="+token,
-		nil,
-	)
-	newBlobTestRouter(store).ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d; body = %q", rec.Code, http.StatusOK, rec.Body.String())
-	}
-	if rec.Body.String() != "zoom" {
-		t.Fatalf("body = %q, want zoom", rec.Body.String())
-	}
-}
-
 func TestBlobGetRejectsInvalidExpiredAndMissingObjects(t *testing.T) {
 	t.Parallel()
-	store := newTransferTestFileStore(t)
+	store := newTestFileStore(t)
 	router := newBlobTestRouter(store)
-	expired := signBlobCapability(t, capabilityClaims{
+	expired := signCapability(testCapabilityKey, capabilityClaims{
 		Op:  capabilityGet,
 		Key: "munki/icons/1/icon.png",
 		Exp: time.Now().Add(-time.Minute).Unix(),
 	})
-	missing := signBlobCapability(t, capabilityClaims{
+	missing := signCapability(testCapabilityKey, capabilityClaims{
 		Op:  capabilityGet,
 		Key: "munki/icons/1/icon.png",
 		Exp: time.Now().Add(time.Minute).Unix(),
@@ -142,7 +107,7 @@ func TestBlobPutAdmitsOnlyDeclaredBytes(t *testing.T) {
 	const key = "_objects/7/icon.png"
 	const declared = "png bytes"
 	content := declare(declared)
-	token := signBlobCapability(t, capabilityClaims{
+	token := signCapability(testCapabilityKey, capabilityClaims{
 		Op:        capabilityPut,
 		Key:       key,
 		Exp:       time.Now().Add(time.Minute).Unix(),
@@ -184,11 +149,7 @@ func TestBlobPutAdmitsOnlyDeclaredBytes(t *testing.T) {
 			t.Fatalf("%s stored %q at the key", name, body)
 		}
 	}
-	path, err := store.resolve(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if leftovers, err := os.ReadDir(filepath.Dir(path)); err != nil || len(leftovers) != 0 {
+	if leftovers, err := os.ReadDir(filepath.Join(store.root, filepath.Dir(key))); err != nil || len(leftovers) != 0 {
 		t.Fatalf("refused uploads left %v beside the key: %v", leftovers, err)
 	}
 
@@ -230,7 +191,7 @@ func TestBlobPutRejectsCapabilitiesThatAdmitNoContent(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/storage/"+key+"?cap="+signBlobCapability(t, claims), strings.NewReader("png bytes")))
+			router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/storage/"+key+"?cap="+signCapability(testCapabilityKey, claims), strings.NewReader("png bytes")))
 			want := http.StatusUnauthorized
 			if claims.Exp < time.Now().Unix() {
 				want = http.StatusGone
@@ -247,9 +208,9 @@ func TestBlobPutRejectsCapabilitiesThatAdmitNoContent(t *testing.T) {
 
 func TestBlobRejectsMismatchedPathAndSignedKey(t *testing.T) {
 	t.Parallel()
-	store := newTransferTestFileStore(t)
+	store := newTestFileStore(t)
 	router := newBlobTestRouter(store)
-	token := signBlobCapability(t, capabilityClaims{
+	token := signCapability(testCapabilityKey, capabilityClaims{
 		Op:  capabilityGet,
 		Key: "munki/icons/7/icon.png",
 		Exp: time.Now().Add(time.Minute).Unix(),
@@ -264,42 +225,72 @@ func TestBlobRejectsMismatchedPathAndSignedKey(t *testing.T) {
 	}
 }
 
-func TestBlobGetLogsOpenFailures(t *testing.T) {
+func TestTransferFailureLogs(t *testing.T) {
 	t.Parallel()
-	store := newTestFileStore(t)
-	if err := os.WriteFile(filepath.Join(store.root, "munki"), []byte("not a directory"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var logs bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&logs, nil))
-	h := transferHandler{
-		store:  store,
-		logger: logger,
-	}
-	token := signBlobCapability(t, capabilityClaims{
-		Op:  capabilityGet,
-		Key: "munki/packages/1/Installer.pkg",
-		Exp: time.Now().Add(time.Minute).Unix(),
-	})
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/storage/munki/packages/1/Installer.pkg?cap="+token, nil)
-	h.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
-	}
-	line := logs.String()
-	for _, want := range []string{
-		`"msg":"storage blob handler failed"`,
-		`"operation":"get-storage-object"`,
-		`"status":500`,
-		`"key":"munki/packages/1/Installer.pkg"`,
-		`"err":"open object: open`,
+	const key = "_objects/7/private-report.pdf"
+	for _, tc := range []struct {
+		name, method          string
+		canceled, diskFailure bool
+		level                 string
+	}{
+		{"disconnected upload", http.MethodPut, true, false, "DEBUG"},
+		{"read failed on live request", http.MethodPut, false, false, "ERROR"},
+		{"disk failure during disconnect", http.MethodPut, true, true, "ERROR"},
+		{"download open failure", http.MethodGet, false, true, "ERROR"},
 	} {
-		if !strings.Contains(line, want) {
-			t.Fatalf("log line %q does not contain %s", line, want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			store := newTestFileStore(t)
+			if tc.diskFailure {
+				if err := os.WriteFile(filepath.Join(store.root, "_objects"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			handler := (&Service{backend: store, logger: logger}).TransferHandler()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.canceled {
+				cancel()
+			}
+			claims := capabilityClaims{Op: capabilityGet, Key: key, Exp: time.Now().Add(time.Minute).Unix()}
+			var body io.Reader
+			if tc.method == http.MethodPut {
+				content := declare("full body")
+				claims.Op, claims.SizeBytes, claims.SHA256 = capabilityPut, content.SizeBytes, content.SHA256
+				body = io.MultiReader(strings.NewReader("part"), iotest.ErrReader(io.ErrUnexpectedEOF))
+			}
+			target := "/storage/" + key + "?cap=" + signCapability(testCapabilityKey, claims)
+			req := httptest.NewRequestWithContext(ctx, tc.method, target, body)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusInternalServerError {
+				t.Fatalf("status = %d", rec.Code)
+			}
+			var entry struct {
+				Level     string
+				ObjectID  int64 `json:"object_id"`
+				Operation string
+				Err       string
+			}
+			if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
+				t.Fatal(err)
+			}
+			if entry.Level != tc.level || entry.ObjectID != 7 || entry.Operation == "" || entry.Err == "" {
+				t.Fatalf("unexpected diagnostic: %s", logs.String())
+			}
+			for _, private := range []string{"private-report", store.root, req.URL.Query().Get("cap")} {
+				if strings.Contains(logs.String(), private) {
+					t.Fatalf("sensitive transfer details in log: %s", logs.String())
+				}
+			}
+			if !tc.diskFailure {
+				entries, err := os.ReadDir(filepath.Join(store.root, "_objects", "7"))
+				if err != nil || len(entries) != 0 {
+					t.Fatalf("interrupted upload left %v: %v", entries, err)
+				}
+			}
+		})
 	}
 }
 
@@ -344,26 +335,4 @@ func (r *countingReader) Read(p []byte) (int, error) {
 
 func newBlobTestRouter(store backend) http.Handler {
 	return (&Service{backend: store, logger: testLogger()}).TransferHandler()
-}
-
-func signBlobCapability(t *testing.T, claims capabilityClaims) string {
-	t.Helper()
-	return signCapability(testCapabilityKey, claims)
-}
-
-func newTransferTestFileStore(t *testing.T) backend {
-	t.Helper()
-	store, err := newBackend(t.Context(), Config{
-		Kind:        KindFile,
-		TransferTTL: time.Minute,
-		File: FileConfig{
-			Root:             t.TempDir(),
-			BaseURL:          "https://woodstar.example",
-			CapabilityKeyHex: testCapabilityKeyHex,
-		},
-	})
-	if err != nil {
-		t.Fatalf("new storage backend: %v", err)
-	}
-	return store
 }

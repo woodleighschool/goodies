@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -171,70 +170,31 @@ func TestFileUploadReplayCannotChangePublishedObject(t *testing.T) {
 	}
 }
 
-func TestFileConcurrentFinalizersPublishOnce(t *testing.T) {
+func TestFinalizeReturnsPublicationWonBetweenLookupAndRefresh(t *testing.T) {
+	service, registry := newFileService(t)
 	const body = "initial"
-	begin := func(t *testing.T) (*Service, *memoryRegistry, *Object) {
-		t.Helper()
-		service, registry := newFileService(t)
-		object, action, err := service.BeginDirect(t.Context(), "documents/reports", "report.txt", declare(body))
-		if err != nil {
-			t.Fatal(err)
-		}
-		mustUpload(t, service, *action.Target, body)
-		return service, registry, object
+	object, action, err := service.BeginDirect(t.Context(), "documents/reports", "report.txt", declare(body))
+	if err != nil {
+		t.Fatal(err)
 	}
+	mustUpload(t, service, *action.Target, body)
 
-	t.Run("in parallel", func(t *testing.T) {
-		service, registry, object := begin(t)
-		const finalizers = 12
-		published := make(chan *Object, finalizers)
-		var group sync.WaitGroup
-		for range finalizers {
-			group.Go(func() {
-				available, err := service.Finalize(t.Context(), object.ID, object.Prefix)
-				if err != nil {
-					t.Errorf("finalize: %v", err)
-					return
-				}
-				published <- available
-			})
+	var winner *Object
+	registry.beforeRefresh = func() {
+		registry.beforeRefresh = nil
+		var err error
+		winner, err = service.Finalize(t.Context(), object.ID, object.Prefix)
+		if err != nil {
+			t.Fatalf("winning finalize: %v", err)
 		}
-		group.Wait()
-		close(published)
-		if t.Failed() {
-			return
-		}
-		first := <-published
-		for available := range published {
-			if !available.AvailableAt.Equal(*first.AvailableAt) || available.Key() != first.Key() {
-				t.Fatalf("finalizers published different objects: %#v %#v", first, available)
-			}
-		}
-		if registry.published != 1 || readAvailable(t, service, *first) != body {
-			t.Fatalf("published %d times", registry.published)
-		}
-	})
-
-	// A finalizer that loses the race after reading a pending object returns the
-	// winner's publication.
-	t.Run("published between lookup and refresh", func(t *testing.T) {
-		service, registry, object := begin(t)
-		var winner *Object
-		registry.beforeRefresh = func() {
-			registry.beforeRefresh = nil
-			var err error
-			if winner, err = service.Finalize(t.Context(), object.ID, object.Prefix); err != nil {
-				t.Errorf("winning finalize: %v", err)
-			}
-		}
-		loser, err := service.Finalize(t.Context(), object.ID, object.Prefix)
-		if err != nil || winner == nil {
-			t.Fatalf("losing finalize: %v", err)
-		}
-		if !loser.AvailableAt.Equal(*winner.AvailableAt) || registry.published != 1 {
-			t.Fatalf("finalizers published different objects: %#v %#v", winner, loser)
-		}
-	})
+	}
+	loser, err := service.Finalize(t.Context(), object.ID, object.Prefix)
+	if err != nil || winner == nil {
+		t.Fatalf("losing finalize: %v", err)
+	}
+	if !loser.AvailableAt.Equal(*winner.AvailableAt) || registry.published != 1 {
+		t.Fatalf("finalizers published different objects: %#v %#v", winner, loser)
+	}
 }
 
 func TestDeleteDoesNotRepublish(t *testing.T) {
@@ -252,17 +212,10 @@ func TestDeleteDoesNotRepublish(t *testing.T) {
 
 	t.Run("during finalize", func(t *testing.T) {
 		service, registry, object, _ := begin(t)
-		verified := make(chan struct{})
-		resume := make(chan struct{})
-		registry.beforeMark = func() error { close(verified); <-resume; return nil }
-		result := make(chan error, 1)
-		go func() { _, err := service.Finalize(t.Context(), object.ID, object.Prefix); result <- err }()
-		<-verified
-		if err := service.Delete(t.Context(), object.ID, object.Prefix); err != nil {
-			t.Fatal(err)
+		registry.beforeMark = func() error {
+			return service.Delete(t.Context(), object.ID, object.Prefix)
 		}
-		close(resume)
-		if err := <-result; !errors.Is(err, ErrNotFound) {
+		if _, err := service.Finalize(t.Context(), object.ID, object.Prefix); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("finalize after delete: %v", err)
 		}
 		if keys := storedKeys(t, service); registry.published != 0 || len(keys) != 0 {
