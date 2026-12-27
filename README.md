@@ -40,6 +40,12 @@ List attachment-only prefixes in `Config.ReferencedPrefixes`. After the abandone
 
 `bloby/huma` describes the upload action as a discriminated HTTP schema. `@woodleighschool/bloby-client` digests a blob for its declaration and executes direct or multipart transfers, including part checksums, part signing and retries. Applications provide endpoint callbacks and retain publication, attachment, cancellation UI, toasts and navigation.
 
+## Entra
+
+`github.com/woodleighschool/goodies/entra` reads Microsoft Graph with application credentials. Call `entra.NewClient` with a tenant ID, client ID and client secret. `Fetch` returns member users, groups and direct memberships. Set `TransitiveGroups` to include nested memberships. A failed page or batch item fails the snapshot.
+
+Pass the same tenant GUID to Graph and OIDC. Applications own scheduling, reconciliation, eligibility and permissions. Keep each directory scoped to its tenant and match `User.ExternalID` to the verified Entra object ID.
+
 ## Listing
 
 `github.com/woodleighschool/goodies/listing` defines the common query fields and page response. Embed `listing.Input` alongside endpoint filters. Its `Params` method converts 1-based page numbers to zero-based indexes. Pages default to 50 items and allow up to 1000. Map `listing.ErrInvalidInput` to HTTP 400.

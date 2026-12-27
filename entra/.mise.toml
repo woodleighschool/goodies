@@ -1,0 +1,5 @@
+[env]
+GOWORK = "off"
+
+[task_config]
+includes = ["../.mise/go-tasks.toml"]

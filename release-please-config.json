@@ -12,6 +12,10 @@
       "component": "auth",
       "release-type": "go"
     },
+    "entra": {
+      "component": "entra",
+      "release-type": "go"
+    },
     "listing": {
       "component": "listing",
       "release-type": "go"
