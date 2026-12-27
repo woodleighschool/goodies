@@ -16,8 +16,9 @@ import (
 var ErrContentMismatch = errors.New("stored content does not match its declaration")
 
 // Content is an uploader's declaration of the bytes it is about to send.
-// Storage checks what it receives against the declaration, so publishing an
-// object never reads it back. SHA256 and CRC64NVME are lowercase hexadecimal.
+// Storage verifies SHA256 for single uploads and CRC64NVME for multipart
+// uploads. The multipart SHA256 comes from the uploader. Both digests are
+// lowercase hexadecimal.
 type Content struct {
 	SizeBytes int64  `json:"size_bytes" minimum:"0"`
 	SHA256    string `json:"sha256"     pattern:"^[0-9a-f]{64}$"`

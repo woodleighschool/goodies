@@ -13,9 +13,10 @@ import (
 	"unicode/utf8"
 )
 
-// Object is one pending or available blob. SizeBytes, SHA256 and CRC64NVME are
-// the uploader's declaration while pending and what storage holds once
-// available. Objects published before declarations carry no CRC64NVME.
+// Object is one pending or available blob. SizeBytes, SHA256 and CRC64NVME
+// retain the uploader's declaration. Available reports publication after
+// storage verification. A multipart SHA256 remains the uploader's declaration.
+// Objects published before declarations carry no CRC64NVME.
 type Object struct {
 	ID                int64
 	Prefix            string

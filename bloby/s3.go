@@ -207,8 +207,8 @@ func (s *s3Store) PresignPut(
 	}, nil
 }
 
-// CreateMultipartUpload asks the provider for a full-object CRC64NVME, the one
-// multipart checksum that covers the assembled object rather than its parts.
+// CreateMultipartUpload asks the provider for a full-object CRC64NVME, which
+// covers the assembled object and is supported by AWS, R2 and Garage.
 func (s *s3Store) CreateMultipartUpload(ctx context.Context, key string) (string, error) {
 	output, err := s.client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
 		Bucket:            aws.String(s.bucket),
