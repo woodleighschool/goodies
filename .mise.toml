@@ -21,18 +21,13 @@ config_roots = ["auth", "bloby", "pglock", "packages/*"]
 lockfile = true
 
 [tasks.deps]
-depends = ["//auth:deps", "//bloby:deps", "//pglock:deps", "node-deps"]
+depends = ["//...:deps", "node-deps"]
 
 [tasks.node-deps]
 run = "pnpm install --frozen-lockfile"
 
 [tasks.test]
-depends = [
-  "//auth:test",
-  "//bloby:test",
-  "//pglock:test",
-  "//packages/...:test",
-]
+depends = ["//...:test"]
 
 [tasks.check]
 run = [
@@ -45,44 +40,34 @@ run = [
 ]
 
 [tasks.tidy]
-depends = ["//auth:tidy", "//bloby:tidy", "//pglock:tidy"]
+depends = ["//...:tidy"]
 
 [tasks.tidy-check]
-depends = ["//auth:tidy-check", "//bloby:tidy-check", "//pglock:tidy-check"]
+depends = ["//...:tidy-check"]
 
 [tasks.test-postgres]
-depends = ["//bloby:test-postgres", "//pglock:test-postgres"]
+depends = ["//...:test-postgres"]
 
 [tasks.build]
-depends = [
-  "//auth:build",
-  "//bloby:build",
-  "//pglock:build",
-  "//packages/...:build",
-]
+depends = ["//...:build"]
 
 [tasks.lint]
-depends = [
-  "//auth:lint",
-  "//bloby:lint",
-  "//pglock:lint",
-  "//packages/...:lint",
-]
+depends = ["//...:lint"]
 
 [tasks.lint-fix]
 description = "Go only"
-depends = ["//auth:lint-fix", "//bloby:lint-fix", "//pglock:lint-fix"]
+depends = ["//...:lint-fix"]
 
 [tasks.format]
-depends = ["//auth:format", "//bloby:format", "//pglock:format"]
+depends = ["//...:format"]
 run = ["mise fmt", "oxfmt"]
 
 [tasks.fmt-check]
-depends = ["//auth:fmt-check", "//bloby:fmt-check", "//pglock:fmt-check"]
+depends = ["//...:fmt-check"]
 run = ["mise fmt --check", "oxfmt --check"]
 
 [tasks.vulncheck]
-depends = ["//auth:vulncheck", "//bloby:vulncheck", "//pglock:vulncheck"]
+depends = ["//...:vulncheck"]
 
 [hooks]
 postinstall = "lefthook install"

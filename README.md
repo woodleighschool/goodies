@@ -1,6 +1,6 @@
 # GOodies
 
-`goodies` is a collection of go related, well, goodies...
+Shared Go modules and browser packages for Woodleigh School applications.
 
 ## 🍬 Auth
 
@@ -50,9 +50,9 @@ The browser client tests transfers and cancellation. Applications test attachmen
 
 ## 🛠️ Development
 
-Use `mise install`, then `mise run deps` and `mise run check`. Mise installs the shared Git hooks for formatting, workflow checks, and conventional commit validation. The root Mise config owns tool versions and aggregate tasks; each Go module and Node package owns its tasks in `.mise.toml`. Run a component directly with commands such as `mise //auth:test`, `mise //bloby:tidy-check`, or `mise //packages/authz:build`.
+Use `mise install`, then `mise run deps` and `mise run check`. Mise installs the shared Git hooks for formatting, workflow checks, and conventional commit validation. The root Mise config owns tool versions and runs matching component tasks. Modules and packages include shared tasks from `.mise/` and add their own integration checks in `.mise.toml`. Run a component directly with commands such as `mise //auth:test`, `mise //bloby:tidy-check`, or `mise //packages/authz:build`.
 
-Go module tasks use `GOWORK=off` so workspace resolution cannot hide missing dependencies. Node tasks share one workspace install and call the package's scripts. `mise run test-postgres` exercises Bloby's registry and advisory locks against PostgreSQL; run either component's `test-postgres` task to target it individually.
+Go module tasks use `GOWORK=off` so workspace resolution cannot hide missing dependencies. Node tasks share one workspace install and call the package's scripts. `mise run test-postgres` exercises Bloby's registry and advisory locks against PostgreSQL. Run either component's `test-postgres` task to target it individually.
 
 ## 📦 Releases
 

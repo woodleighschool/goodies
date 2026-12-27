@@ -1,0 +1,32 @@
+[deps]
+run = "go mod download"
+
+[build]
+run = "go build ./..."
+
+[test]
+run = ["go vet ./...", "go test -race -count=1 ./..."]
+
+[tidy]
+run = "go mod tidy"
+
+[tidy-check]
+run = "go mod tidy -diff"
+
+[vulncheck]
+run = "govulncheck ./..."
+
+[lint]
+run = "golangci-lint run --allow-serial-runners"
+
+[lint-fix]
+run = "golangci-lint run --allow-serial-runners --fix"
+
+[format]
+run = "go fmt ./..."
+
+[fmt-check]
+run = '''
+unformatted=$(gofmt -l .) || exit 1
+test -z "$unformatted" || { printf '%s\n' "$unformatted"; exit 1; }
+'''

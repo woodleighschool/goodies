@@ -1,15 +1,2 @@
-[tasks.build]
-depends = ["//:node-deps"]
-run = "pnpm run build"
-
-[tasks.test]
-depends = ["//:node-deps"]
-run = "pnpm run test"
-
-[tasks.typecheck]
-depends = ["//:node-deps"]
-run = "pnpm run typecheck"
-
-[tasks.lint]
-depends = ["//:node-deps"]
-run = "pnpm run lint"
+[task_config]
+includes = ["../../.mise/node-tasks.toml"]

@@ -1,41 +1,11 @@
 [env]
 GOWORK = "off"
 
-[tasks.deps]
-run = "go mod download"
-
-[tasks.build]
-run = "go build ./..."
-
-[tasks.test]
-run = ["go vet ./...", "go test -race -count=1 ./..."]
+[task_config]
+includes = ["../.mise/go-tasks.toml"]
 
 [tasks.test-postgres]
 run = '''
 PGLOCK_TEST_DATABASE_URL="${PGLOCK_TEST_DATABASE_URL:-postgres://goodies:goodies@127.0.0.1:5432/postgres?sslmode=disable}" \
   go test -race -count=1 ./...
-'''
-
-[tasks.tidy]
-run = "go mod tidy"
-
-[tasks.tidy-check]
-run = "go mod tidy -diff"
-
-[tasks.vulncheck]
-run = "govulncheck ./..."
-
-[tasks.lint]
-run = "golangci-lint run --allow-serial-runners"
-
-[tasks.lint-fix]
-run = "golangci-lint run --allow-serial-runners --fix"
-
-[tasks.format]
-run = "go fmt ./..."
-
-[tasks.fmt-check]
-run = '''
-unformatted=$(gofmt -l .) || exit 1
-test -z "$unformatted" || { printf '%s\n' "$unformatted"; exit 1; }
 '''

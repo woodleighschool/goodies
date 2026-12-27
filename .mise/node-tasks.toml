@@ -1,0 +1,15 @@
+[build]
+depends = ["//:node-deps"]
+run = "pnpm run build"
+
+[test]
+depends = ["//:node-deps"]
+run = "pnpm run test"
+
+[typecheck]
+depends = ["//:node-deps"]
+run = "pnpm run typecheck"
+
+[lint]
+depends = ["//:node-deps"]
+run = "pnpm run lint"
