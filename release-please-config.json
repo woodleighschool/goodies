@@ -12,6 +12,10 @@
       "component": "auth",
       "release-type": "go"
     },
+    "logging": {
+      "component": "logging",
+      "release-type": "go"
+    },
     "pglock": {
       "component": "pglock",
       "release-type": "go"

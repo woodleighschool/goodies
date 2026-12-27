@@ -38,6 +38,14 @@ List attachment-only prefixes in `Config.ReferencedPrefixes`. After the abandone
 
 `bloby/huma` describes the upload action as a discriminated HTTP schema. `@woodleighschool/bloby-client` digests a blob for its declaration and executes direct or multipart transfers, including part checksums, part signing and retries. Applications provide endpoint callbacks and retain publication, attachment, cancellation UI, toasts and navigation.
 
+## Logging
+
+`github.com/woodleighschool/goodies/logging` writes JSON through `slog`. Pass the output writer and a normalized level (`debug`, `info`, `warn` or `error`) to `logging.New`.
+
+Mount `logging.Requests(logger)` after chi's request ID and client IP middleware. It records route patterns and uses `unmatched` for unknown paths. Panic logs include the stack and the recovered error message. For other panic values, only the type is recorded. A panic before response headers returns 500. A panic during a stream aborts the response.
+
+Use `logging.RequestError` for operational failures. It logs canceled work at debug level when the request itself was canceled. Other errors and rejected requests stay visible. Callers own the contents of error messages and extra fields.
+
 ## 🔒 PostgreSQL locks
 
 `github.com/woodleighschool/goodies/pglock` owns the dedicated connection needed for a PostgreSQL advisory lock. `Locker.Try` skips work when another replica holds the key; `Locker.With` waits. Closing the connection releases the session lock, including after callback failure or panic. Work retains the full application pool. Applications choose lock keys and the work to serialize.
