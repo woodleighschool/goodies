@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.5](https://github.com/woodleighschool/goodies/compare/bloby-client/v1.3.4...bloby-client/v1.3.5) (2026-12-27)
+
+
+### Bug Fixes
+
+* **bloby-client:** preserve cancellation and report completed bytes once ([8e4928c](https://github.com/woodleighschool/goodies/commit/8e4928cdc39e706cfdf7cc36018812cac07c7f75))
+
 ## [1.3.4](https://github.com/woodleighschool/goodies/compare/bloby-client/v1.3.3...bloby-client/v1.3.4) (2026-12-27)
 
 

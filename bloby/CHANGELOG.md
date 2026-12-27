@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.5](https://github.com/woodleighschool/goodies/compare/bloby/v1.4.4...bloby/v1.4.5) (2026-12-27)
+
+
+### Bug Fixes
+
+* **bloby:** clean up abandoned uploads and protect transfer metadata ([e5cd535](https://github.com/woodleighschool/goodies/commit/e5cd5357aea5f8d2ec4fa35189999308da8521b5))
+
 ## [1.4.4](https://github.com/woodleighschool/goodies/compare/bloby/v1.4.3...bloby/v1.4.4) (2026-12-27)
 
 

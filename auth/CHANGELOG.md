@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/woodleighschool/goodies/compare/auth/v1.2.1...auth/v2.0.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* **auth:** import auth/v2, supply LoadPermissions for resource access and mount the password limiter before session loading. Register protected routes and sessions with the new Huma groups.
+
+### Features
+
+* **auth:** authorize routes with permissions loaded once per request ([35b08ad](https://github.com/woodleighschool/goodies/commit/35b08ad75593a28d1c8702bcd7ef5b485449320f))
+
 ## [1.2.1](https://github.com/woodleighschool/goodies/compare/auth/v1.2.0...auth/v1.2.1) (2026-12-17)
 
 
