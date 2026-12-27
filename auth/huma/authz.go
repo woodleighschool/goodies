@@ -1,81 +1,68 @@
 package authhuma
 
 import (
-	"context"
 	"log/slog"
-	"maps"
 	"net/http"
+	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/woodleighschool/goodies/auth/authn"
-	"github.com/woodleighschool/goodies/auth/authz"
+	"github.com/woodleighschool/goodies/auth/v2/authn"
+	"github.com/woodleighschool/goodies/auth/v2/authz"
+	"github.com/woodleighschool/goodies/auth/v2/internal/authlog"
 )
 
 // ResourceAPI applies the conventional view-for-reads, edit-for-writes policy
 // for one resource. Callers use [RequireAPI] for exceptions.
-func ResourceAPI(api huma.API, service Authorizer, logger *slog.Logger, resource authz.Resource) *huma.Group {
-	group := huma.NewGroup(api)
-	group.UseModifier(func(op *huma.Operation, next func(*huma.Operation)) {
-		required := authz.View
-		switch op.Method {
-		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-			required = authz.Edit
+func ResourceAPI(api huma.API, logger *slog.Logger, resource authz.Resource) *huma.Group {
+	view := []authz.Requirement{{Resource: resource, Access: authz.View}}
+	edit := []authz.Requirement{{Resource: resource, Access: authz.Edit}}
+	return authorizedGroup(api, logger, func(method string) []authz.Requirement {
+		switch method {
+		case http.MethodGet, http.MethodHead:
+			return view
+		default:
+			return edit
 		}
-		*op = Require(api, service, logger, resource, required, *op)
-		next(op)
 	})
-	return group
 }
 
 // RequireAPI applies fixed requirements to every operation registered on the group.
-func RequireAPI(api huma.API, service Authorizer, logger *slog.Logger, requirements ...authz.Requirement) *huma.Group {
+func RequireAPI(api huma.API, logger *slog.Logger, requirements ...authz.Requirement) *huma.Group {
+	requirements = slices.Clone(requirements)
+	return authorizedGroup(api, logger, func(string) []authz.Requirement { return requirements })
+}
+
+type policy func(method string) []authz.Requirement
+
+func authorizedGroup(api huma.API, logger *slog.Logger, required policy) *huma.Group {
 	group := huma.NewGroup(api)
-	group.UseModifier(func(op *huma.Operation, next func(*huma.Operation)) {
-		*op = RequireAll(api, service, logger, *op, requirements...)
-		next(op)
+	// Huma can apply modifiers to copies of the operation for prefixed routes.
+	// Enforce access in the group's middleware independently of documentation.
+	group.UseMiddleware(authorize(api, logger, required))
+	group.UseSimpleModifier(func(op *huma.Operation) {
+		declareAccess(api, op, required(op.Method))
 	})
 	return group
 }
 
-// Require decorates one protected operation with its explicit authz requirement.
-func Require(
-	api huma.API,
-	service Authorizer, logger *slog.Logger,
-	resource authz.Resource,
-	required authz.Access,
-	op huma.Operation,
-) huma.Operation {
-	return require(api, service, logger, op, authz.Requirement{Resource: resource, Access: required})
+func declareAccess(api huma.API, op *huma.Operation, requirements []authz.Requirement) {
+	if op.Extensions == nil {
+		op.Extensions = map[string]any{}
+	}
+	op.Extensions["x-authz"] = requirementExtension(requirements)
+	declareErrorResponse(api, op, http.StatusForbidden)
 }
 
-// RequireAll decorates one protected operation with every required permission.
-func RequireAll(
-	api huma.API,
-	service Authorizer, logger *slog.Logger,
-	op huma.Operation,
-	requirements ...authz.Requirement,
-) huma.Operation {
-	return require(api, service, logger, op, requirements...)
-}
-
-func require(
-	api huma.API,
-	service Authorizer, logger *slog.Logger,
-	op huma.Operation,
-	requirements ...authz.Requirement,
-) huma.Operation {
-	op.Extensions = mergeExtensions(op.Extensions, map[string]any{
-		"x-authz": requirementExtension(requirements),
-	})
-	op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
+func authorize(api huma.API, logger *slog.Logger, required policy) func(huma.Context, func(huma.Context)) {
+	return func(ctx huma.Context, next func(huma.Context)) {
 		principal, err := authn.RequirePrincipal(ctx.Context())
 		if err != nil {
 			_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "not authenticated")
 			return
 		}
-		allowed, err := service.CanAll(ctx.Context(), principal.ID, requirements...)
+		allowed, err := principal.Permissions.CanAll(required(ctx.Operation().Method)...)
 		if err != nil {
-			logger.ErrorContext(ctx.Context(), "authorization failed", "operation", ctx.Operation().OperationID, "err", err)
+			authlog.RequestError(ctx.Context(), logger, "authorization failed", err, "operation", ctx.Operation().OperationID)
 			_ = huma.WriteErr(api, ctx, http.StatusInternalServerError, "authorization failed")
 			return
 		}
@@ -84,9 +71,7 @@ func require(
 			return
 		}
 		next(ctx)
-	})
-	declareErrorResponse(api, &op, http.StatusForbidden)
-	return op
+	}
 }
 
 func requirementExtension(requirements []authz.Requirement) map[string]any {
@@ -101,17 +86,4 @@ func requirementExtension(requirements []authz.Requirement) map[string]any {
 		return values[0]
 	}
 	return map[string]any{"all": values}
-}
-
-func mergeExtensions(current map[string]any, extra map[string]any) map[string]any {
-	if current == nil {
-		current = map[string]any{}
-	}
-	maps.Copy(current, extra)
-	return current
-}
-
-// Authorizer checks the permissions required by an API operation.
-type Authorizer interface {
-	CanAll(context.Context, int64, ...authz.Requirement) (bool, error)
 }

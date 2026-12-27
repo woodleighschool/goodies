@@ -7,7 +7,8 @@ import (
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/woodleighschool/goodies/auth/authn"
+	"github.com/woodleighschool/goodies/auth/v2/authn"
+	"github.com/woodleighschool/goodies/auth/v2/internal/authlog"
 )
 
 const sessionPath = "/api/session"
@@ -32,13 +33,15 @@ type sessionCreateInput struct {
 	}
 }
 
-// RegisterSessions mounts GET, POST, and DELETE /api/session. The caller supplies
-// APIs with optional authentication, password throttling, and unauthenticated
-// logout respectively. Each surface must load sessions and protect unsafe methods
-// against cross-origin requests; logout must not depend on current admission.
-// A nil authentication service may register schema-only APIs whose handlers are never called.
-func RegisterSessions(session, password, logout huma.API, b *authn.Service, logger *slog.Logger, tag string) {
-	huma.Register(session, huma.Operation{
+// RegisterSessions mounts GET and DELETE /api/session on session and POST on
+// password. Both APIs must load browser sessions and protect unsafe requests
+// against cross-origin writes. Mount authn.LimitPasswordLogin on password.
+// DELETE skips admission so access revocation cannot prevent logout.
+// A nil service is only for schema generation.
+func RegisterSessions(session, password huma.API, b *authn.Service, logger *slog.Logger, tag string) {
+	current := huma.NewGroup(session)
+	current.UseMiddleware(authenticate(session, b, logger, true))
+	huma.Register(current, huma.Operation{
 		OperationID: "get-session", Method: http.MethodGet, Path: sessionPath,
 		Tags: []string{tag}, Summary: "Get session",
 	}, func(ctx context.Context, _ *struct{}) (*sessionOutput, error) {
@@ -48,11 +51,19 @@ func RegisterSessions(session, password, logout huma.API, b *authn.Service, logg
 		}
 		return out, nil
 	})
-	huma.Register(password, huma.Operation{
+	login := huma.Operation{
 		OperationID: "create-session", Method: http.MethodPost, Path: sessionPath,
 		Tags: []string{tag}, Summary: "Create a session",
-		Errors: []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusTooManyRequests},
-	}, func(ctx context.Context, input *sessionCreateInput) (*sessionUserOutput, error) {
+		Errors: []int{http.StatusBadRequest, http.StatusUnauthorized},
+	}
+	declareErrorResponse(password, &login, http.StatusTooManyRequests)
+	login.Responses["429"].Headers = map[string]*huma.Param{
+		"Retry-After": {
+			Description: "Seconds before another login attempt", Required: true,
+			Schema: &huma.Schema{Type: "integer"},
+		},
+	}
+	huma.Register(password, login, func(ctx context.Context, input *sessionCreateInput) (*sessionUserOutput, error) {
 		principal, err := b.Login(ctx, authn.LoginParams{
 			Email: input.Body.Email, Password: input.Body.Password,
 		})
@@ -61,13 +72,7 @@ func RegisterSessions(session, password, logout huma.API, b *authn.Service, logg
 		}
 		return &sessionUserOutput{Body: *principal}, nil
 	})
-	password.OpenAPI().Paths[sessionPath].Post.Responses["429"].Headers = map[string]*huma.Param{
-		"Retry-After": {
-			Description: "Seconds before another login attempt", Required: true,
-			Schema: &huma.Schema{Type: "integer"},
-		},
-	}
-	huma.Register(logout, huma.Operation{
+	huma.Register(session, huma.Operation{
 		OperationID: "delete-session", Method: http.MethodDelete, Path: sessionPath,
 		Tags: []string{tag}, Summary: "Delete session", DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
@@ -85,7 +90,7 @@ func sessionError(ctx context.Context, logger *slog.Logger, operation string, er
 	case errors.Is(err, authn.ErrNotAuthenticated):
 		return huma.Error401Unauthorized("not authenticated")
 	default:
-		logger.ErrorContext(ctx, "authentication failed", "operation", operation, "err", err)
+		authlog.RequestError(ctx, logger, "authentication failed", err, "operation", operation)
 		return huma.Error500InternalServerError("request failed")
 	}
 }

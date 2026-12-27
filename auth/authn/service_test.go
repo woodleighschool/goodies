@@ -6,26 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/alexedwards/scs/v2"
-	"github.com/alexedwards/scs/v2/memstore"
+	"github.com/woodleighschool/goodies/auth/v2/authz"
+	"github.com/woodleighschool/goodies/auth/v2/internal/authtest"
 )
-
-func loadedSession(t *testing.T) (*scs.SessionManager, context.Context) {
-	t.Helper()
-	// Avoid the default store's asynchronous cleanup startup in short-lived tests.
-	sessions := &scs.SessionManager{
-		Store:    memstore.NewWithCleanupInterval(0),
-		Codec:    scs.GobCodec{},
-		Lifetime: time.Hour,
-	}
-	ctx, err := sessions.Load(t.Context(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return sessions, ctx
-}
 
 type principalStore struct {
 	principal *Principal
@@ -37,8 +22,10 @@ type principalStore struct {
 }
 
 func (s *principalStore) GetPrincipal(_ context.Context, id int64) (*Principal, error) {
-	s.id = id
-	return s.principal, s.err
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &Principal{ID: id}, nil
 }
 
 func (s *principalStore) GetPrincipalByAPIKey(_ context.Context, key string) (*Principal, error) {
@@ -78,15 +65,14 @@ func (s *principalStore) ClearAPIKey(_ context.Context, id int64) error {
 }
 
 func TestSessionLifecycle(t *testing.T) {
-	sessions, ctx := loadedSession(t)
-	store := &principalStore{principal: &Principal{ID: 42}}
-	service := &Service{principals: store, sessions: sessions, admit: allowPrincipal}
+	sessions, ctx := authtest.Session(t)
+	service := &Service{principals: &principalStore{}, sessions: sessions}
 	sessions.Put(ctx, "anonymous-data", "value")
 	oldToken, _, err := sessions.Commit(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.startSession(ctx, 42); err != nil {
+	if _, err := service.startSession(ctx, &Principal{ID: 42}); err != nil {
 		t.Fatal(err)
 	}
 	token, _, err := sessions.Commit(ctx)
@@ -108,7 +94,7 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	principal, err := service.currentPrincipal(ctx)
-	if err != nil || principal.ID != 42 || store.id != 42 {
+	if err != nil || principal.ID != 42 {
 		t.Fatalf("principal=%v error=%v", principal, err)
 	}
 	if err := service.Logout(ctx); err != nil {
@@ -134,7 +120,7 @@ func TestCurrentPrincipalDistinguishesMissingIdentityFromStoreFailure(t *testing
 		{"unavailable", broken, broken, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sessions, ctx := loadedSession(t)
+			sessions, ctx := authtest.Session(t)
 			sessions.Put(ctx, sessionUserIDKey, int64(42))
 			service := &Service{principals: &principalStore{err: tc.storeErr}, sessions: sessions}
 			if _, err := service.currentPrincipal(ctx); !errors.Is(err, tc.wantErr) {
@@ -148,9 +134,9 @@ func TestCurrentPrincipalDistinguishesMissingIdentityFromStoreFailure(t *testing
 }
 
 func TestMissingPrincipalPreservesSessionRevocationFailure(t *testing.T) {
-	sessions, ctx := loadedSession(t)
-	service := &Service{principals: &principalStore{err: ErrPrincipalNotFound}, sessions: sessions, admit: allowPrincipal}
-	if err := service.startSession(ctx, 42); err != nil {
+	sessions, ctx := authtest.Session(t)
+	service := &Service{principals: &principalStore{err: ErrPrincipalNotFound}, sessions: sessions}
+	if _, err := service.startSession(ctx, &Principal{ID: 42}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := sessions.Commit(ctx); err != nil {
@@ -214,13 +200,13 @@ func TestAPIKeyRotationAndRevocation(t *testing.T) {
 
 func TestPasswordAuthentication(t *testing.T) {
 	const password = "correct horse battery staple"
-	sessions, ctx := loadedSession(t)
+	sessions, ctx := authtest.Session(t)
 	hash, err := HashPassword(password)
 	if err != nil {
 		t.Fatal(err)
 	}
 	store := &principalStore{identity: &PasswordIdentity{ID: 42, PasswordHash: hash}}
-	service, err := New(t.Context(), store, sessions, Config{Admit: allowPrincipal})
+	service, err := New(t.Context(), store, sessions, Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +221,7 @@ func TestPasswordAuthentication(t *testing.T) {
 		name, password string
 		missing        bool
 	}{
-		{"wrong password", "incorrect password", false}, {"unknown identity", password, true},
+		{"wrong password", "incorrect password", false}, {"unknown identity", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.missing {
@@ -245,7 +231,6 @@ func TestPasswordAuthentication(t *testing.T) {
 			if p != nil || !errors.Is(err, ErrInvalidCredentials) {
 				t.Fatalf("principal=%v error=%v", p, err)
 			}
-
 		})
 	}
 	broken := errors.New("store unavailable")
@@ -260,75 +245,53 @@ func TestPasswordAuthentication(t *testing.T) {
 	}
 }
 
-func allowPrincipal(context.Context, int64) (bool, error) { return true, nil }
-
-func TestAdmissionOwnsEveryCredentialPath(t *testing.T) {
-	const password = "synthetic-test-password"
-	hash, err := HashPassword(password)
+func TestAuthenticateChecksCurrentAdmission(t *testing.T) {
+	sessions, ctx := authtest.Session(t)
+	sessions.Put(ctx, sessionUserIDKey, int64(42))
+	store := &principalStore{principal: &Principal{ID: 42}, key: "synthetic-key"}
+	var access authz.Access
+	var lookupErr error
+	service, err := New(ctx, store, sessions, Config{LoadPermissions: func(_ context.Context, id int64) (authz.Permissions, error) {
+		if id != 42 {
+			t.Fatalf("checked admission for %d", id)
+		}
+		return authz.Permissions{"users": access}, lookupErr
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	principal := Principal{ID: 42, Email: "person@example.invalid", Name: "Synthetic User"}
-	store := &principalStore{principal: &principal, identity: &PasswordIdentity{Principal: principal, PasswordHash: hash}, key: "synthetic-key"}
-	sessions, ctx := loadedSession(t)
-	var admitted bool
-	var admissionErr error
-	service, err := New(ctx, store, sessions, Config{Admit: func(context.Context, int64) (bool, error) { return admitted, admissionErr }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.Login(ctx, LoginParams{Email: principal.Email, Password: password}); !errors.Is(err, ErrNotAuthenticated) {
-		t.Fatalf("denied login=%v", err)
-	}
-	if sessions.GetInt64(ctx, sessionUserIDKey) != 0 {
-		t.Fatal("denied login started session")
-	}
-	admissionErr = errors.New("permission store unavailable")
-	if _, err := service.Login(ctx, LoginParams{Email: principal.Email, Password: password}); !errors.Is(err, admissionErr) {
-		t.Fatalf("failed login=%v", err)
-	}
-	admissionErr, admitted = nil, true
-	if _, err := service.Login(ctx, LoginParams{Email: principal.Email, Password: password}); err != nil {
-		t.Fatal(err)
-	}
-	for _, revoked := range []bool{false, true} {
-		admitted = !revoked
+	broken := errors.New("permission store unavailable")
+	for _, tc := range []struct {
+		access    authz.Access
+		err, want error
+	}{
+		{authz.Edit, nil, nil},
+		{authz.View, nil, nil},
+		{authz.None, nil, ErrNotAuthenticated},
+		{authz.Edit, broken, broken},
+	} {
+		access, lookupErr = tc.access, tc.err
 		for _, header := range []string{"", "Bearer synthetic-key"} {
 			got, err := service.Authenticate(ctx, header)
-			if revoked {
-				if got != nil || !errors.Is(err, ErrNotAuthenticated) {
-					t.Fatalf("revoked %q principal=%v error=%v", header, got, err)
-				}
-			} else if err != nil || got.ID != principal.ID {
-				t.Fatalf("admitted %q principal=%v error=%v", header, got, err)
+			if got != nil && got.Permissions["users"] != tc.access {
+				t.Fatalf("principal lost effective permissions: %+v", got)
+			}
+			if store.principal.Permissions != nil {
+				t.Fatal("authentication modified the store's identity")
+			}
+			if !errors.Is(err, tc.want) || (got == nil) != (tc.want != nil) {
+				t.Fatalf("header %q: principal=%v error=%v, want %v", header, got, err, tc.want)
 			}
 		}
 	}
 }
 
 func TestNewRejectsMissingDependencies(t *testing.T) {
-	sessions, _ := loadedSession(t)
-	for _, tc := range []struct {
-		store    Store
-		sessions *scs.SessionManager
-		config   Config
-	}{
-		{nil, sessions, Config{Admit: allowPrincipal}}, {&principalStore{}, nil, Config{Admit: allowPrincipal}},
-	} {
-		if _, err := New(t.Context(), tc.store, tc.sessions, tc.config); err == nil {
-			t.Fatal("missing authentication dependency accepted")
-		}
+	sessions, _ := authtest.Session(t)
+	if _, err := New(t.Context(), nil, sessions, Config{}); err == nil {
+		t.Fatal("missing identity store accepted")
 	}
-}
-
-func TestAuthenticationCanUseStoreEligibility(t *testing.T) {
-	sessions, ctx := loadedSession(t)
-	service, err := New(ctx, &principalStore{principal: &Principal{ID: 42}, key: "eligible-key"}, sessions, Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	principal, err := service.Authenticate(ctx, "Bearer eligible-key")
-	if err != nil || principal.ID != 42 {
-		t.Fatalf("store-eligible identity=%v error=%v", principal, err)
+	if _, err := New(t.Context(), &principalStore{}, nil, Config{}); err == nil {
+		t.Fatal("missing session manager accepted")
 	}
 }

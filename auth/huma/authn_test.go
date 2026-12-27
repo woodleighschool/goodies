@@ -3,7 +3,6 @@ package authhuma
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -14,7 +13,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
-	"github.com/woodleighschool/goodies/auth/authn"
+	"github.com/woodleighschool/goodies/auth/v2/authn"
 )
 
 func TestProtectedHumaAuthentication(t *testing.T) {
@@ -22,18 +21,20 @@ func TestProtectedHumaAuthentication(t *testing.T) {
 		name          string
 		authenticator *fakeAuthenticator
 		status        int
+		canceled      bool
 	}{
-		{"authenticated", &fakeAuthenticator{principal: &authn.Principal{ID: 42}}, http.StatusNoContent},
-		{"anonymous", &fakeAuthenticator{err: authn.ErrNotAuthenticated}, http.StatusUnauthorized},
-		{"unavailable", &fakeAuthenticator{err: errors.New("store unavailable")}, http.StatusInternalServerError},
+		{"authenticated", &fakeAuthenticator{principal: &authn.Principal{ID: 42}}, http.StatusNoContent, false},
+		{"anonymous", &fakeAuthenticator{err: authn.ErrNotAuthenticated}, http.StatusUnauthorized, false},
+		{"unavailable", &fakeAuthenticator{err: errors.New("store unavailable")}, http.StatusInternalServerError, false},
+		{"client disconnected", &fakeAuthenticator{err: context.Canceled}, http.StatusInternalServerError, true},
+		{"store canceled", &fakeAuthenticator{err: context.Canceled}, http.StatusInternalServerError, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			logs, logger := captureAuthLogs()
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
 			router := http.NewServeMux()
 			api := humago.New(router, huma.DefaultConfig("test", "test"))
-			group := huma.NewGroup(api)
-			group.UseMiddleware(RequireAuth(api, tc.authenticator, logger))
-			group.UseModifier(ProtectedOperation(api))
+			group := ProtectedAPI(api, tc.authenticator, logger)
 			huma.Register(group, huma.Operation{OperationID: "protected", Method: http.MethodGet, Path: "/protected", DefaultStatus: http.StatusNoContent}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
 				principal, err := authn.RequirePrincipal(ctx)
 				if err != nil || principal.ID != 42 {
@@ -42,13 +43,19 @@ func TestProtectedHumaAuthentication(t *testing.T) {
 				return &struct{}{}, nil
 			})
 			recorder := httptest.NewRecorder()
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/protected", nil)
+			ctx := t.Context()
+			if tc.canceled {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			}
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/protected", nil)
 			req.Header.Set("Authorization", "Bearer synthetic-key")
 			router.ServeHTTP(recorder, req)
 			if recorder.Code != tc.status {
 				t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
 			}
-			if tc.status == http.StatusInternalServerError {
+			if tc.status == http.StatusInternalServerError && !tc.canceled {
 				if !strings.Contains(logs.String(), tc.authenticator.err.Error()) || strings.Contains(recorder.Body.String(), tc.authenticator.err.Error()) {
 					t.Fatalf("unexpected-error boundary: body=%s logs=%s", recorder.Body.String(), logs.String())
 				}
@@ -84,81 +91,4 @@ func (f *fakeAuthenticator) Authenticate(_ context.Context, authHeader string) (
 		return nil, f.err
 	}
 	return f.principal, nil
-}
-
-func TestOptionalHumaAuthAllowsAnonymousAndRejectsBrokenLookup(t *testing.T) {
-	type output struct {
-		Body struct {
-			UserID int64 `json:"user_id"`
-		}
-	}
-
-	register := func(authenticator *fakeAuthenticator, logger *slog.Logger) http.Handler {
-		router := http.NewServeMux()
-		humaAPI := humago.New(router, huma.DefaultConfig("test", "test"))
-		group := huma.NewGroup(humaAPI)
-		group.UseMiddleware(OptionalAuth(humaAPI, authenticator, logger))
-		huma.Register(group, huma.Operation{
-			OperationID: "optional-auth", Method: http.MethodGet, Path: "/session",
-		}, func(ctx context.Context, _ *struct{}) (*output, error) {
-			out := &output{}
-			if user, ok := authn.PrincipalFromContext(ctx); ok {
-				out.Body.UserID = user.ID
-			}
-			return out, nil
-		})
-		return router
-	}
-
-	for _, tc := range []struct {
-		name          string
-		authenticator *fakeAuthenticator
-		wantStatus    int
-		wantUserID    int64
-	}{
-		{
-			name:          "anonymous allowed",
-			authenticator: &fakeAuthenticator{err: authn.ErrNotAuthenticated},
-			wantStatus:    http.StatusOK,
-		},
-		{
-			name:          "user attached",
-			authenticator: &fakeAuthenticator{principal: &authn.Principal{ID: 7}},
-			wantStatus:    http.StatusOK,
-			wantUserID:    7,
-		},
-		{
-			name:          "broken auth lookup fails",
-			authenticator: &fakeAuthenticator{err: errors.New("db down")},
-			wantStatus:    http.StatusInternalServerError,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			logs, logger := captureAuthLogs()
-			rec := httptest.NewRecorder()
-			register(tc.authenticator, logger).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/session", nil))
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d; body = %q", rec.Code, tc.wantStatus, rec.Body.String())
-			}
-			if tc.wantStatus == http.StatusInternalServerError && (!strings.Contains(logs.String(), "db down") || strings.Contains(rec.Body.String(), "db down")) {
-				t.Fatalf("unexpected-error boundary: body=%s logs=%s", rec.Body.String(), logs.String())
-			}
-			if tc.wantStatus == http.StatusOK {
-				var body struct {
-					UserID int64 `json:"user_id"`
-				}
-				if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
-					t.Fatalf("decode body: %v", err)
-				}
-				if body.UserID != tc.wantUserID {
-					t.Fatalf("user_id = %d, want %d", body.UserID, tc.wantUserID)
-				}
-			}
-		})
-	}
-}
-
-func captureAuthLogs() (*bytes.Buffer, *slog.Logger) {
-	var logs bytes.Buffer
-	return &logs, slog.New(slog.NewJSONHandler(&logs, nil))
 }

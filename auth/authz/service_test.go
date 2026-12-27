@@ -55,8 +55,8 @@ func TestMergedGrantsUseHighestAccess(t *testing.T) {
 	if err != nil || !maps.Equal(permissions, want) {
 		t.Fatalf("permissions=%v error=%v", permissions, err)
 	}
-	if allowed, err := s.HasAccess(t.Context(), 42); err != nil || !allowed {
-		t.Fatalf("HasAccess=%v error=%v", allowed, err)
+	if !permissions.HasAccess() {
+		t.Fatal("grants did not admit the principal")
 	}
 }
 
@@ -77,16 +77,6 @@ func TestGrantFailuresDiscardAllPermissions(t *testing.T) {
 			if permissions, err := s.EffectivePermissions(t.Context(), 42); permissions != nil || !errors.Is(err, tc.want) {
 				t.Fatalf("permissions=%v error=%v", permissions, err)
 			}
-			checks := []func() (bool, error){
-				func() (bool, error) { return s.HasAccess(t.Context(), 42) },
-				func() (bool, error) { return s.Can(t.Context(), 42, "users", View) },
-				func() (bool, error) { return s.CanAll(t.Context(), 42) },
-			}
-			for _, check := range checks {
-				if allowed, err := check(); allowed || !errors.Is(err, tc.want) {
-					t.Fatalf("allowed=%v error=%v", allowed, err)
-				}
-			}
 		})
 	}
 }
@@ -98,19 +88,19 @@ func TestNoGrantsAndRequirements(t *testing.T) {
 	if err != nil || !maps.Equal(permissions, map[Resource]Access{"users": None, "reports": None, "settings": None}) {
 		t.Fatalf("permissions=%v error=%v", permissions, err)
 	}
-	if allowed, err := s.HasAccess(t.Context(), 42); err != nil || allowed {
-		t.Fatalf("HasAccess=%v error=%v", allowed, err)
+	if permissions.HasAccess() {
+		t.Fatal("empty grants admitted the principal")
 	}
-	if allowed, err := s.CanAll(t.Context(), 42); err != nil || !allowed {
+	if allowed, err := permissions.CanAll(); err != nil || !allowed {
 		t.Fatalf("empty CanAll=%v error=%v", allowed, err)
 	}
 	for _, required := range []Access{None, View, Edit} {
-		allowed, err := s.Can(t.Context(), 42, "users", required)
+		allowed, err := permissions.CanAll(Requirement{"users", required})
 		if err != nil || allowed != (required == None) {
 			t.Fatalf("Can(%s)=%v error=%v", required, allowed, err)
 		}
 	}
-	store.grants = []Grant{{"users", Edit}, {"reports", View}}
+	permissions = Permissions{"users": Edit, "reports": View, "settings": None}
 	for _, tc := range []struct {
 		requirements []Requirement
 		want         bool
@@ -120,14 +110,14 @@ func TestNoGrantsAndRequirements(t *testing.T) {
 		{[]Requirement{{"users", Edit}, {"settings", None}}, true},
 		{[]Requirement{{"users", Edit}, {"settings", View}}, false},
 	} {
-		if allowed, err := s.CanAll(t.Context(), 42, tc.requirements...); err != nil || allowed != tc.want {
+		if allowed, err := permissions.CanAll(tc.requirements...); err != nil || allowed != tc.want {
 			t.Fatalf("CanAll(%v)=%v error=%v", tc.requirements, allowed, err)
 		}
 	}
 }
 
 func TestInvalidRequirementsFailClosed(t *testing.T) {
-	s := newService(t, &grantStore{})
+	permissions := Permissions{"users": None}
 	for _, tc := range []struct {
 		requirement Requirement
 		want        error
@@ -135,10 +125,7 @@ func TestInvalidRequirementsFailClosed(t *testing.T) {
 		{Requirement{"unknown", View}, ErrUnknownResource},
 		{Requirement{"users", "manage"}, ErrInvalidAccess},
 	} {
-		if allowed, err := s.Can(t.Context(), 42, tc.requirement.Resource, tc.requirement.Access); allowed || !errors.Is(err, tc.want) {
-			t.Fatalf("Can=%v error=%v", allowed, err)
-		}
-		if allowed, err := s.CanAll(t.Context(), 42, Requirement{"users", View}, tc.requirement); allowed || !errors.Is(err, tc.want) {
+		if allowed, err := permissions.CanAll(Requirement{"users", View}, tc.requirement); allowed || !errors.Is(err, tc.want) {
 			t.Fatalf("CanAll=%v error=%v", allowed, err)
 		}
 	}

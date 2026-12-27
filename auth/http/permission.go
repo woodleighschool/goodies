@@ -1,16 +1,16 @@
 package authhttp
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
 
-	"github.com/woodleighschool/goodies/auth/authn"
-	"github.com/woodleighschool/goodies/auth/authz"
+	"github.com/woodleighschool/goodies/auth/v2/authn"
+	"github.com/woodleighschool/goodies/auth/v2/authz"
+	"github.com/woodleighschool/goodies/auth/v2/internal/authlog"
 )
 
 // RequirePermission enforces one authz requirement on a non-Huma HTTP route.
-func RequirePermission(service Authorizer, logger *slog.Logger, resource authz.Resource, required authz.Access) func(http.Handler) http.Handler {
+func RequirePermission(logger *slog.Logger, resource authz.Resource, required authz.Access) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			principal, err := authn.RequirePrincipal(r.Context())
@@ -18,9 +18,9 @@ func RequirePermission(service Authorizer, logger *slog.Logger, resource authz.R
 				http.Error(w, "not authenticated", http.StatusUnauthorized)
 				return
 			}
-			allowed, err := service.CanAll(r.Context(), principal.ID, authz.Requirement{Resource: resource, Access: required})
+			allowed, err := principal.Permissions.CanAll(authz.Requirement{Resource: resource, Access: required})
 			if err != nil {
-				logger.ErrorContext(r.Context(), "authorization failed", "operation", "authorize", "resource", resource, "access", required, "err", err)
+				authlog.RequestError(r.Context(), logger, "authorization failed", err, "operation", "authorize", "resource", resource, "access", required)
 				http.Error(w, "authorization failed", http.StatusInternalServerError)
 				return
 			}
@@ -31,9 +31,4 @@ func RequirePermission(service Authorizer, logger *slog.Logger, resource authz.R
 			next.ServeHTTP(w, r)
 		})
 	}
-}
-
-// Authorizer checks the permissions required by an HTTP handler.
-type Authorizer interface {
-	CanAll(context.Context, int64, ...authz.Requirement) (bool, error)
 }

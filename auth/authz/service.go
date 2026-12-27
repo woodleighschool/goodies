@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 )
 
@@ -14,8 +15,8 @@ type Store interface {
 
 // Service evaluates grants against an immutable resource catalogue.
 type Service struct {
-	store     Store
-	resources map[Resource]struct{}
+	store    Store
+	defaults Permissions
 }
 
 // NewService copies a nonempty catalogue of unique, nonblank resources.
@@ -23,7 +24,7 @@ func NewService(store Store, resources []Resource) (*Service, error) {
 	if len(resources) == 0 {
 		return nil, errors.New("authorization resource catalogue is empty")
 	}
-	catalogue := make(map[Resource]struct{}, len(resources))
+	catalogue := make(Permissions, len(resources))
 	for _, resource := range resources {
 		if strings.TrimSpace(string(resource)) == "" {
 			return nil, fmt.Errorf("%w: resource is empty", ErrUnknownResource)
@@ -31,24 +32,21 @@ func NewService(store Store, resources []Resource) (*Service, error) {
 		if _, exists := catalogue[resource]; exists {
 			return nil, fmt.Errorf("duplicate authorization resource %q", resource)
 		}
-		catalogue[resource] = struct{}{}
+		catalogue[resource] = None
 	}
-	return &Service{store: store, resources: catalogue}, nil
+	return &Service{store: store, defaults: catalogue}, nil
 }
 
 // EffectivePermissions returns every resource, taking the highest granted access.
 // An invalid grant or store error discards the entire result.
-func (s *Service) EffectivePermissions(ctx context.Context, principalID int64) (map[Resource]Access, error) {
+func (s *Service) EffectivePermissions(ctx context.Context, principalID int64) (Permissions, error) {
 	grants, err := s.store.Grants(ctx, principalID)
 	if err != nil {
 		return nil, fmt.Errorf("get authorization grants: %w", err)
 	}
-	permissions := make(map[Resource]Access, len(s.resources))
-	for resource := range s.resources {
-		permissions[resource] = None
-	}
+	permissions := maps.Clone(s.defaults)
 	for _, grant := range grants {
-		if err := s.validate(grant.Resource, grant.Access); err != nil {
+		if err := permissions.validate(grant.Resource, grant.Access); err != nil {
 			return nil, err
 		}
 		if grant.Access.level() > permissions[grant.Resource].level() {
@@ -58,47 +56,36 @@ func (s *Service) EffectivePermissions(ctx context.Context, principalID int64) (
 	return permissions, nil
 }
 
-// HasAccess reports whether the principal has any non-none permission.
-func (s *Service) HasAccess(ctx context.Context, principalID int64) (bool, error) {
-	permissions, err := s.EffectivePermissions(ctx, principalID)
-	if err != nil {
-		return false, err
-	}
-	for _, access := range permissions {
+// Permissions holds the effective access for every resource for one request.
+type Permissions map[Resource]Access
+
+// HasAccess reports whether any resource grants view or edit access.
+func (p Permissions) HasAccess() bool {
+	for _, access := range p {
 		if access == View || access == Edit {
-			return true, nil
+			return true
 		}
 	}
-	return false, nil
+	return false
 }
 
-// Can reports whether the principal meets one resource requirement.
-func (s *Service) Can(ctx context.Context, principalID int64, resource Resource, required Access) (bool, error) {
-	return s.CanAll(ctx, principalID, Requirement{Resource: resource, Access: required})
-}
-
-// CanAll reports whether the principal meets every requirement.
-// Empty requirements succeed only when the principal's grants can be loaded and validated.
-func (s *Service) CanAll(ctx context.Context, principalID int64, requirements ...Requirement) (bool, error) {
+// CanAll checks every requirement against the same grants. Invalid requirements
+// are errors even when an earlier requirement would already deny access.
+func (p Permissions) CanAll(requirements ...Requirement) (bool, error) {
+	allowed := true
 	for _, requirement := range requirements {
-		if err := s.validate(requirement.Resource, requirement.Access); err != nil {
+		if err := p.validate(requirement.Resource, requirement.Access); err != nil {
 			return false, err
 		}
-	}
-	permissions, err := s.EffectivePermissions(ctx, principalID)
-	if err != nil {
-		return false, err
-	}
-	for _, requirement := range requirements {
-		if permissions[requirement.Resource].level() < requirement.Access.level() {
-			return false, nil
+		if p[requirement.Resource].level() < requirement.Access.level() {
+			allowed = false
 		}
 	}
-	return true, nil
+	return allowed, nil
 }
 
-func (s *Service) validate(resource Resource, access Access) error {
-	if _, exists := s.resources[resource]; !exists {
+func (p Permissions) validate(resource Resource, access Access) error {
+	if _, exists := p[resource]; !exists {
 		return fmt.Errorf("%w: %q", ErrUnknownResource, resource)
 	}
 	if access.level() < 0 {

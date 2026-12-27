@@ -1,4 +1,4 @@
-// Package authtest supplies a local OIDC provider for authentication contract tests.
+// Package authtest supplies isolated browser sessions and a local OIDC provider.
 package authtest
 
 import (
@@ -48,7 +48,7 @@ func OIDCProvider(t *testing.T, key *rsa.PrivateKey, claim string, alter func(ma
 			if !ok || client != "client-id" || secret != "synthetic-secret" {
 				t.Error("missing token client authentication")
 			}
-			claims := map[string]any{"iss": issuer, "sub": "synthetic-user", "aud": "client-id", "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "nonce": r.Form.Get("code"), claim: " person@example.invalid "}
+			claims := map[string]any{"iss": issuer, "sub": "synthetic-user", "name": " Synthetic User ", "aud": "client-id", "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "nonce": r.Form.Get("code"), claim: " person@example.invalid "}
 			if alter != nil {
 				alter(claims)
 			}

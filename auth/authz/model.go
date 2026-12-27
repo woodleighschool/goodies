@@ -16,11 +16,10 @@ const (
 	Edit Access = "edit"
 )
 
-// Authorization errors distinguish invalid policy from denied access.
+// Authorization errors identify an invalid catalogue or grant.
 var (
 	ErrUnknownResource = errors.New("unknown authorization resource")
 	ErrInvalidAccess   = errors.New("invalid authorization access")
-	ErrForbidden       = errors.New("forbidden")
 )
 
 // Requirement is one resource permission required by an operation.

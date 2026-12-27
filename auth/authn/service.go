@@ -7,11 +7,10 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/alexedwards/scs/v2"
-	authoidc "github.com/woodleighschool/goodies/auth/oidc"
-	"golang.org/x/time/rate"
+	"github.com/woodleighschool/goodies/auth/v2/authz"
+	authoidc "github.com/woodleighschool/goodies/auth/v2/oidc"
 )
 
 const sessionUserIDKey = "user_id"
@@ -25,9 +24,10 @@ var (
 
 // Principal is the authenticated identity exposed to the application.
 type Principal struct {
-	ID    int64  `json:"id"`
-	Email string `json:"email" format:"email"`
-	Name  string `json:"name"`
+	ID          int64             `json:"id"`
+	Email       string            `json:"email" format:"email"`
+	Name        string            `json:"name"`
+	Permissions authz.Permissions `db:"-" json:"-"`
 }
 
 // PasswordIdentity contains the principal and password hash needed for local login.
@@ -49,9 +49,10 @@ type Store interface {
 
 // Config supplies application admission and browser sign-in configuration.
 type Config struct {
-	// Admit checks additional application-wide access on every authentication.
-	// Nil relies on the store's identity eligibility rules.
-	Admit func(context.Context, int64) (bool, error)
+	// LoadPermissions resolves the current grants at login and on each request.
+	// When set, at least one resource must grant access. When nil, the identity
+	// store alone determines eligibility.
+	LoadPermissions func(context.Context, int64) (authz.Permissions, error)
 	// OIDC enables SSO when non-nil. Discovery completes before New returns.
 	OIDC *authoidc.Config
 	// SuccessRedirect defaults to "/"; FailureRedirect defaults to "/login".
@@ -66,23 +67,17 @@ type Config struct {
 type Service struct {
 	principals      Store
 	sessions        *scs.SessionManager
-	dummyHash       string
 	oidc            *authoidc.Client
-	admit           func(context.Context, int64) (bool, error)
+	loadPermissions func(context.Context, int64) (authz.Permissions, error)
 	successRedirect string
 	failureRedirect string
 	logger          *slog.Logger
-	loginLimiter    *rate.Limiter
 }
 
 // New configures authentication, admission, sessions and optional OIDC discovery.
 func New(ctx context.Context, principals Store, sessions *scs.SessionManager, cfg Config) (*Service, error) {
 	if principals == nil || sessions == nil {
 		return nil, errors.New("authentication requires an identity store and sessions")
-	}
-	dummyHash, err := HashPassword("authentication-dummy-password")
-	if err != nil {
-		return nil, fmt.Errorf("hash dummy password: %w", err)
 	}
 	if cfg.SuccessRedirect == "" {
 		cfg.SuccessRedirect = "/"
@@ -94,15 +89,16 @@ func New(ctx context.Context, principals Store, sessions *scs.SessionManager, cf
 		cfg.Logger = slog.Default()
 	}
 	service := &Service{
-		principals: principals, sessions: sessions, dummyHash: dummyHash,
-		admit: cfg.Admit, successRedirect: cfg.SuccessRedirect, failureRedirect: cfg.FailureRedirect,
-		logger: cfg.Logger, loginLimiter: rate.NewLimiter(rate.Every(time.Minute/10), 4),
+		principals: principals, sessions: sessions,
+		loadPermissions: cfg.LoadPermissions, successRedirect: cfg.SuccessRedirect, failureRedirect: cfg.FailureRedirect,
+		logger: cfg.Logger,
 	}
 	if cfg.OIDC != nil {
-		service.oidc, err = authoidc.New(ctx, sessions, *cfg.OIDC)
+		client, err := authoidc.New(ctx, sessions, *cfg.OIDC)
 		if err != nil {
 			return nil, err
 		}
+		service.oidc = client
 	}
 	return service, nil
 }
@@ -119,10 +115,7 @@ func (s *Service) Authenticate(ctx context.Context, authHeader string) (*Princip
 	if err != nil {
 		return nil, err
 	}
-	if err := s.admitPrincipal(ctx, principal.ID); err != nil {
-		return nil, err
-	}
-	return principal, nil
+	return s.admit(ctx, principal)
 }
 
 // Login verifies local credentials and admits the principal before creating a session.
@@ -131,24 +124,24 @@ func (s *Service) Login(ctx context.Context, params LoginParams) (*Principal, er
 	if err != nil {
 		return nil, err
 	}
-	if err := s.startSession(ctx, principal.ID); err != nil {
-		return nil, err
-	}
-	return principal, nil
+	return s.startSession(ctx, principal)
 }
 
-func (s *Service) admitPrincipal(ctx context.Context, principalID int64) error {
-	if s.admit == nil {
-		return nil
+func (s *Service) admit(ctx context.Context, identity *Principal) (*Principal, error) {
+	if s.loadPermissions == nil {
+		return identity, nil
 	}
-	allowed, err := s.admit(ctx, principalID)
+	permissions, err := s.loadPermissions(ctx, identity.ID)
 	if err != nil {
-		return fmt.Errorf("check application access: %w", err)
+		return nil, fmt.Errorf("load permissions: %w", err)
 	}
-	if !allowed {
-		return ErrNotAuthenticated
+	if !permissions.HasAccess() {
+		return nil, ErrNotAuthenticated
 	}
-	return nil
+	// The store may reuse the identity across requests.
+	principal := *identity
+	principal.Permissions = permissions
+	return &principal, nil
 }
 
 func (s *Service) currentPrincipal(ctx context.Context) (*Principal, error) {
@@ -169,15 +162,16 @@ func (s *Service) currentPrincipal(ctx context.Context) (*Principal, error) {
 	return principal, nil
 }
 
-func (s *Service) startSession(ctx context.Context, principalID int64) error {
-	if err := s.admitPrincipal(ctx, principalID); err != nil {
-		return err
+func (s *Service) startSession(ctx context.Context, identity *Principal) (*Principal, error) {
+	principal, err := s.admit(ctx, identity)
+	if err != nil {
+		return nil, err
 	}
 	if err := s.sessions.RenewToken(ctx); err != nil {
-		return fmt.Errorf("renew session: %w", err)
+		return nil, fmt.Errorf("renew session: %w", err)
 	}
-	s.sessions.Put(ctx, sessionUserIDKey, principalID)
-	return nil
+	s.sessions.Put(ctx, sessionUserIDKey, principal.ID)
+	return principal, nil
 }
 
 // Logout revokes the active browser session.

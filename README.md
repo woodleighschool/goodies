@@ -4,15 +4,19 @@ Shared Go modules and browser packages for Woodleigh School applications.
 
 ## 🍬 Auth
 
-`github.com/woodleighschool/goodies/auth/authn` owns password hashing and verification, API-key credentials, SCS sessions, password-login throttling and OIDC. Construct one service with `authn.New(ctx, identities, sessions, config)`. OIDC discovery finishes during construction; the service has no mutable configuration phase.
+`github.com/woodleighschool/goodies/auth/v2/authn` owns password hashing and verification, API-key credentials, SCS sessions, password-login throttling and OIDC. Construct one service with `authn.New(ctx, identities, sessions, config)`. The constructor completes OIDC discovery before returning.
 
-Applications supply eligible identities through `authn.Store` and enforce their own password policy before calling `HashPassword`. `Config.Admit` optionally checks additional application access on login and authenticated requests. Woodgate uses resource permissions for this check; Woodstar filters eligibility in its identity queries. A valid bearer-token syntax takes precedence over the loaded SCS session.
+Applications supply eligible identities through `authn.Store` and enforce their own password policy before calling `HashPassword`. A syntactically valid bearer token takes precedence over the loaded SCS session.
 
-Mount `LimitPasswordLogin` before session loading and body validation on password login. Mount `SSOStart` and `SSOCallback` at application-chosen routes. Applications own SCS persistence, cookies, cross-origin protection, destinations, account responses and resource endpoints.
+For resource-based admission, set `Config.LoadPermissions` to the authorization service's `EffectivePermissions` method. This requires access to at least 1 resource. Authentication loads the permissions once per request. Route guards and account responses read the same `Principal.Permissions` map. Only the principal ID goes into the session, so role changes apply on the next request.
 
-`auth/http`, imported as `authhttp`, provides raw HTTP guards. `auth/huma`, imported as `authhuma`, provides Huma guards, operation metadata and session endpoints. `RegisterSessions` takes separate session, password and logout API surfaces. Logout loads and destroys the session independently of identity lookup or current admission, so losing application access cannot prevent sign-out. Core packages do not import Huma.
+Mount `authn.LimitPasswordLogin` once on the password login route before session loading and body validation. Apps with their own account model can call `authn.VerifyPassword` directly. Pass an empty hash for a missing account to do the same verification work and always reject the attempt. Mount `SSOStart` and `SSOCallback` at application-chosen routes. Applications own SCS persistence, cookies, cross-origin protection, destinations, account responses and resource endpoints.
 
-`auth/authz` evaluates application-supplied grants against an application-owned resource catalogue using `none < view < edit`. Roles, group membership, identity persistence and resource definitions belong to applications. Call `authhuma.RegisterSchemas` before registering Huma operations that use authorization enums.
+`auth/v2/oidc` provides browser sign-in for apps with their own account and session models. It verifies the OIDC response and returns the identity. The app decides whom to admit.
+
+`auth/v2/http`, imported as `authhttp`, provides raw HTTP guards. `auth/v2/huma`, imported as `authhuma`, provides Huma guards, operation metadata and session endpoints. `ProtectedAPI` registers authentication and its OpenAPI security declaration together. Use `ResourceAPI` for view on reads and edit on writes, or `RequireAPI` for fixed requirements. `RegisterSessions` takes a session API and a throttled password API. The session API checks admission on GET and permits logout even after access is revoked. Core packages do not import Huma.
+
+`auth/v2/authz` evaluates application-supplied grants against an application-owned resource catalogue using `none < view < edit`. Roles, group membership, identity persistence and resource definitions belong to applications. Call `authhuma.RegisterSchemas` before registering Huma operations that use authorization enums.
 
 `@woodleighschool/authz` supplies TypeScript permission checks and optional React bindings under `@woodleighschool/authz/react`. Applications supply permission maps and own navigation, route guards and query integration.
 
@@ -40,7 +44,7 @@ List attachment-only prefixes in `Config.ReferencedPrefixes`. After the abandone
 
 ## 🧪 Testing boundaries
 
-Credential, session, OIDC and admission behavior is tested in `authn`; raw HTTP and Huma packages test their own adapters. Permission evaluation is tested without a database. Applications test their identity queries, password rules, roles and endpoint composition.
+Tests in `oidc` exercise the browser transaction and token verification. Tests in `authn` cover credentials, sessions and admission. The HTTP and Huma packages test their own adapters. Permission evaluation is tested without a database. Applications test their identity queries, password rules, roles and endpoint composition.
 
 Bloby tests admission of declared bytes, replay, publication and cleanup on the file backend and on an in-process S3 fixture that applies the checksum checks real providers apply. PostgreSQL tests exercise actual constraints, concurrent state transitions, migration and reference-safe deletion.
 
@@ -58,6 +62,6 @@ Go module tasks use `GOWORK=off` so workspace resolution cannot hide missing dep
 
 ## 📦 Releases
 
-Release Please maintains one release PR with independent versions. Go module tags use paths such as `auth/vX.Y.Z` and `bloby/vX.Y.Z`; frontend tags use `authz/vX.Y.Z` and `bloby-client/vX.Y.Z`. Released paths under `packages/*` publish to npm from their release tags through trusted publishing. Each package owns its publish checks in `prepublishOnly` and build in `prepare`; adding a package to Release Please requires no workflow changes.
+Release Please maintains one release PR with independent versions. Go tags use the module directory, for example `auth/v2.0.0` for `github.com/woodleighschool/goodies/auth/v2`. Frontend tags use `authz/vX.Y.Z` and `bloby-client/vX.Y.Z`. Released paths under `packages/*` publish to npm from their release tags through trusted publishing. Each package runs its checks in `prepublishOnly` and builds in `prepare`.
 
-All configured conventional commit types, including `chore` and `ci`, can trigger releases for the packages they touch. Root-only tooling and workflow changes do not release packages. Before 1.0, features bump the patch version and breaking changes bump the minor version.
+Use `fix` or `feat` for changes that should ship. Tooling chores alone do not trigger releases. Before 1.0, features bump the patch version and breaking changes bump the minor version.

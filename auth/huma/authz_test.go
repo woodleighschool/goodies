@@ -3,7 +3,6 @@ package authhuma
 import (
 	"bytes"
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -13,65 +12,36 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
-	"github.com/woodleighschool/goodies/auth/authn"
-	"github.com/woodleighschool/goodies/auth/authz"
+	"github.com/woodleighschool/goodies/auth/v2/authn"
+	"github.com/woodleighschool/goodies/auth/v2/authz"
 )
 
 func TestAuthorizationHTTPBoundaries(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		anonymous bool
-		store     grantStore
-		status    int
-	}{
-		{"anonymous", true, grantStore{}, http.StatusUnauthorized},
-		{"denied", false, grantStore{}, http.StatusForbidden},
-		{"allowed", false, grantStore{grants: []authz.Grant{{Resource: "users", Access: authz.Edit}}}, http.StatusNoContent},
-		{"failed", false, grantStore{err: errors.New("store unavailable")}, http.StatusInternalServerError},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := newAuthorization(t, &tc.store)
-			var logs bytes.Buffer
-			logger := slog.New(slog.NewJSONHandler(&logs, nil))
-			router := http.NewServeMux()
-			api := humago.New(router, huma.DefaultConfig("test", "test"))
-			huma.Register(api, Require(api, s, logger, "users", authz.View, huma.Operation{OperationID: "users", Method: http.MethodGet, Path: "/users", DefaultStatus: http.StatusNoContent}), func(ctx context.Context, _ *struct{}) (*struct{}, error) {
-				p, err := authn.RequirePrincipal(ctx)
-				if err != nil || p.ID != 42 {
-					t.Fatalf("principal=%v error=%v", p, err)
-				}
-				return &struct{}{}, nil
-			})
-			for name, handler := range map[string]http.Handler{"huma": router} {
-				t.Run(name, func(t *testing.T) {
-					logs.Reset()
-					ctx := t.Context()
-					if !tc.anonymous {
-						ctx = authn.WithPrincipal(ctx, &authn.Principal{ID: 42})
-					}
-					recorder := httptest.NewRecorder()
-					handler.ServeHTTP(recorder, httptest.NewRequestWithContext(ctx, http.MethodGet, "/users", nil))
-					if recorder.Code != tc.status {
-						t.Fatalf("status=%d want=%d body=%s", recorder.Code, tc.status, recorder.Body.String())
-					}
-					if tc.status == http.StatusInternalServerError {
-						if !strings.Contains(logs.String(), tc.store.err.Error()) || strings.Contains(recorder.Body.String(), tc.store.err.Error()) {
-							t.Fatalf("unexpected-error boundary: body=%s logs=%s", recorder.Body.String(), logs.String())
-						}
-					} else if logs.Len() != 0 {
-						t.Fatalf("ordinary authorization logged an error: %s", logs.String())
-					}
-				})
-			}
-		})
+	var logs bytes.Buffer
+	router := http.NewServeMux()
+	api := humago.New(router, huma.DefaultConfig("test", "test"))
+	users := ResourceAPI(api, slog.New(slog.NewJSONHandler(&logs, nil)), "users")
+	huma.Get(users, "/users", func(context.Context, *struct{}) (*struct{}, error) {
+		t.Fatal("unauthorized handler ran")
+		return nil, nil
+	})
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/users", nil))
+	if rec.Code != 401 || logs.Len() != 0 {
+		t.Fatalf("anonymous status=%d logs=%s", rec.Code, logs.String())
+	}
+	ctx := authn.WithPrincipal(t.Context(), &authn.Principal{ID: 42, Permissions: authz.Permissions{"reports": authz.View}})
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/users", nil))
+	if rec.Code != 500 || !strings.Contains(logs.String(), authz.ErrUnknownResource.Error()) || strings.Contains(rec.Body.String(), authz.ErrUnknownResource.Error()) {
+		t.Fatalf("invalid policy: %d %s logs=%s", rec.Code, rec.Body.String(), logs.String())
 	}
 }
 
 func TestOperationMetadataAndResourcePolicy(t *testing.T) {
 	router := http.NewServeMux()
 	api := humago.New(router, huma.DefaultConfig("test", "test"))
-	s := newAuthorization(t, &grantStore{})
-	group := ResourceAPI(api, s, slog.New(slog.DiscardHandler), "users")
+	group := ResourceAPI(api, slog.New(slog.DiscardHandler), "users")
 	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
 		path := "/" + method
 		huma.Register(group, huma.Operation{OperationID: method, Method: method, Path: path}, func(context.Context, *struct{}) (*struct{}, error) { return &struct{}{}, nil })
@@ -99,7 +69,7 @@ func TestOperationMetadataAndResourcePolicy(t *testing.T) {
 			t.Fatalf("%s missing problem response", method)
 		}
 	}
-	group = RequireAPI(api, s, slog.New(slog.DiscardHandler), authz.Requirement{Resource: "users", Access: authz.View}, authz.Requirement{Resource: "reports", Access: authz.Edit})
+	group = RequireAPI(api, slog.New(slog.DiscardHandler), authz.Requirement{Resource: "users", Access: authz.View}, authz.Requirement{Resource: "reports", Access: authz.Edit})
 	huma.Register(group, huma.Operation{OperationID: "combined", Method: http.MethodGet, Path: "/combined", Extensions: map[string]any{"x-existing": "preserved"}}, func(context.Context, *struct{}) (*struct{}, error) { return &struct{}{}, nil })
 	op := api.OpenAPI().Paths["/combined"].Get
 	want := map[string]any{"all": []map[string]any{{"resource": "users", "access": "view"}, {"resource": "reports", "access": "edit"}}}
@@ -118,17 +88,39 @@ func TestOperationMetadataAndResourcePolicy(t *testing.T) {
 	}
 }
 
-type grantStore struct {
-	grants []authz.Grant
-	err    error
-}
-
-func (s *grantStore) Grants(context.Context, int64) ([]authz.Grant, error) { return s.grants, s.err }
-func newAuthorization(t *testing.T, store *grantStore) *authz.Service {
-	t.Helper()
-	service, err := authz.NewService(store, []authz.Resource{"users", "reports", "settings"})
-	if err != nil {
-		t.Fatal(err)
+func TestGroupedAccess(t *testing.T) {
+	for _, prefix := range []string{"", "/api"} {
+		router := http.NewServeMux()
+		api := humago.New(router, huma.DefaultConfig("test", "test"))
+		logger := slog.New(slog.DiscardHandler)
+		users := ResourceAPI(api, logger, "users")
+		requirements := []authz.Requirement{{Resource: "users", Access: authz.View}, {Resource: "reports", Access: authz.Edit}}
+		edit := RequireAPI(api, logger, requirements...)
+		serve := func(context.Context, *struct{}) (*struct{}, error) { return &struct{}{}, nil }
+		if prefix != "" {
+			users = huma.NewGroup(users, prefix)
+			edit = huma.NewGroup(edit, prefix)
+		}
+		huma.Get(users, "/users", serve)
+		huma.Post(users, "/users", serve)
+		huma.Get(edit, "/reports", serve)
+		// Reusing the caller's slice must not change an already registered policy.
+		requirements[1] = requirements[0]
+		ctx := authn.WithPrincipal(t.Context(), &authn.Principal{ID: 42, Permissions: authz.Permissions{"users": authz.View, "reports": authz.None}})
+		for _, tc := range []struct {
+			method, path string
+			want         int
+		}{
+			{http.MethodGet, "/users", http.StatusNoContent},
+			{http.MethodPost, "/users", http.StatusForbidden},
+			{http.MethodGet, "/reports", http.StatusForbidden},
+		} {
+			req := httptest.NewRequestWithContext(ctx, tc.method, prefix+tc.path, nil)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Errorf("%s %s status=%d want=%d", req.Method, req.URL.Path, rec.Code, tc.want)
+			}
+		}
 	}
-	return service
 }

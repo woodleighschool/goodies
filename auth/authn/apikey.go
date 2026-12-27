@@ -2,6 +2,8 @@ package authn
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 )
@@ -11,10 +13,9 @@ const apiKeyByteLen = 24
 
 // RotateAPIKey generates and persists a replacement API-key credential.
 func (s *Service) RotateAPIKey(ctx context.Context, principalID int64) error {
-	key, err := randomToken(apiKeyByteLen)
-	if err != nil {
-		return err
-	}
+	var raw [apiKeyByteLen]byte
+	rand.Read(raw[:])
+	key := base64.RawURLEncoding.EncodeToString(raw[:])
 	if err := s.principals.SetAPIKey(ctx, principalID, key); err != nil {
 		return fmt.Errorf("set API key: %w", err)
 	}

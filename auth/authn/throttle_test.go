@@ -1,23 +1,21 @@
 package authn
 
 import (
-	"github.com/alexedwards/scs/v2"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"testing"
+
+	"github.com/alexedwards/scs/v2"
+	"github.com/woodleighschool/goodies/auth/v2/internal/authtest"
 )
 
 func TestPasswordThrottlePrecedesSessionLoading(t *testing.T) {
-	sessions, _ := loadedSession(t)
+	sessions, _ := authtest.Session(t)
 	store := &countingSessionStore{Store: sessions.Store}
 	sessions.Store = store
-	service, err := New(t.Context(), &principalStore{}, sessions, Config{Admit: allowPrincipal})
-	if err != nil {
-		t.Fatal(err)
-	}
 	var attempts int
-	handler := service.LimitPasswordLogin(sessions.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	handler := LimitPasswordLogin(sessions.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		attempts++
 		w.WriteHeader(http.StatusUnprocessableEntity)
 	})))
@@ -28,7 +26,6 @@ func TestPasswordThrottlePrecedesSessionLoading(t *testing.T) {
 		handler.ServeHTTP(rec, req)
 		return rec
 	}
-	sessions.Cookie = scs.SessionCookie{Name: "session", Path: "/", HttpOnly: true}
 	for range 4 {
 		if rec := request(); rec.Code != 422 {
 			t.Fatalf("initial attempt=%d", rec.Code)

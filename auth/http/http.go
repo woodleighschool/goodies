@@ -7,7 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/woodleighschool/goodies/auth/authn"
+	"github.com/woodleighschool/goodies/auth/v2/authn"
+	"github.com/woodleighschool/goodies/auth/v2/internal/authlog"
 )
 
 // RequireAuth attaches the authenticated user to raw HTTP routes.
@@ -20,7 +21,7 @@ func RequireAuth(authenticator Authenticator, logger *slog.Logger) func(http.Han
 				if errors.Is(err, authn.ErrNotAuthenticated) {
 					status = http.StatusUnauthorized
 				} else {
-					logger.ErrorContext(req.Context(), "authentication failed", "operation", "authenticate", "err", err)
+					authlog.RequestError(req.Context(), logger, "authentication failed", err, "operation", "authenticate")
 				}
 				http.Error(w, http.StatusText(status), status)
 				return

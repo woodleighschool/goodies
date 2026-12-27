@@ -5,7 +5,8 @@ import (
 	"net/http"
 	"net/url"
 
-	authoidc "github.com/woodleighschool/goodies/auth/oidc"
+	"github.com/woodleighschool/goodies/auth/v2/internal/authlog"
+	authoidc "github.com/woodleighschool/goodies/auth/v2/oidc"
 )
 
 // SSOStart redirects to the configured identity provider using the loaded session.
@@ -16,7 +17,7 @@ func (s *Service) SSOStart(w http.ResponseWriter, r *http.Request) {
 	}
 	authURL, err := s.oidc.Begin(r.Context())
 	if err != nil {
-		s.logger.ErrorContext(r.Context(), "oidc start failed", "operation", "oidc-start", "err", err)
+		authlog.RequestError(r.Context(), s.logger, "oidc start failed", err, "operation", "oidc-start")
 		http.Error(w, "sso sign-in failed", http.StatusInternalServerError)
 		return
 	}
@@ -35,14 +36,10 @@ func (s *Service) SSOCallback(w http.ResponseWriter, r *http.Request) {
 		s.redirectSSOError(w, r, "missing state or code")
 		return
 	}
-	principal, err := s.completeSSO(r.Context(), state, code)
-	if err == nil {
-		err = s.startSession(r.Context(), principal.ID)
-	}
-	if err != nil {
+	if err := s.completeSSO(r.Context(), state, code); err != nil {
 		message := oidcUserMessage(err)
 		if message == "sso sign-in failed" {
-			s.logger.ErrorContext(r.Context(), "oidc callback failed", "operation", "oidc-callback", "err", err)
+			authlog.RequestError(r.Context(), s.logger, "oidc callback failed", err, "operation", "oidc-callback")
 		}
 		s.redirectSSOError(w, r, message)
 		return
@@ -56,9 +53,9 @@ func oidcUserMessage(err error) string {
 		return "sso state mismatch; try again"
 	case errors.Is(err, authoidc.ErrNonceMismatch):
 		return "sso nonce mismatch; try again"
-	case errors.Is(err, ErrSSOUnknownUser), errors.Is(err, ErrNotAuthenticated):
+	case errors.Is(err, ErrPrincipalNotFound), errors.Is(err, ErrNotAuthenticated):
 		return "no account for this identity"
-	case errors.Is(err, ErrSSOEmailClaimEmpty):
+	case errors.Is(err, errSSOEmailClaimEmpty):
 		return "identity provider returned no email"
 	default:
 		return "sso sign-in failed"
@@ -68,7 +65,7 @@ func oidcUserMessage(err error) string {
 func (s *Service) redirectSSOError(w http.ResponseWriter, r *http.Request, message string) {
 	target, err := url.Parse(s.failureRedirect)
 	if err != nil {
-		s.logger.ErrorContext(r.Context(), "invalid login redirect", "operation", "oidc-callback", "err", err)
+		authlog.RequestError(r.Context(), s.logger, "invalid login redirect", err, "operation", "oidc-callback")
 		http.Error(w, "sso sign-in failed", http.StatusInternalServerError)
 		return
 	}

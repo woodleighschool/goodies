@@ -6,9 +6,9 @@ import (
 	"errors"
 	"net/url"
 	"testing"
+	"time"
 
-	"github.com/alexedwards/scs/v2"
-	"github.com/woodleighschool/goodies/auth/internal/authtest"
+	"github.com/woodleighschool/goodies/auth/v2/internal/authtest"
 	"golang.org/x/oauth2"
 )
 
@@ -18,24 +18,29 @@ func TestVerifiedIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name      string
-		alter     func(map[string]any)
-		wantEmail string
-		wantError bool
+		name                       string
+		alter                      func(map[string]any)
+		claim, wantEmail, wantName string
+		wantError                  bool
+		wantCause                  error
 	}{
-		{name: "identity", wantEmail: "person@example.invalid"},
+		{name: "identity", wantEmail: "person@example.invalid", wantName: "Synthetic User"},
+		{name: "custom email", claim: "preferred_username", wantEmail: "person@example.invalid", wantName: "Synthetic User"},
+		{name: "wrong audience", alter: func(c map[string]any) { c["aud"] = "another-client" }, wantError: true},
+		{name: "wrong issuer", alter: func(c map[string]any) { c["iss"] = "https://other.example.invalid" }, wantError: true},
+		{name: "expired", alter: func(c map[string]any) { c["exp"] = time.Now().Add(-time.Hour).Unix() }, wantError: true},
 		{name: "missing display claims", alter: func(c map[string]any) { delete(c, "email"); delete(c, "name") }},
 		{name: "missing subject", alter: func(c map[string]any) { delete(c, "sub") }, wantError: true},
-		{name: "wrong nonce", alter: func(c map[string]any) { c["nonce"] = "wrong" }, wantError: true},
+		{name: "wrong nonce", alter: func(c map[string]any) { c["nonce"] = "wrong" }, wantError: true, wantCause: ErrNonceMismatch},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			provider := authtest.OIDCProvider(t, key, "email", tc.alter)
-			sessions := scs.New()
-			ctx, err := sessions.Load(t.Context(), "")
-			if err != nil {
-				t.Fatal(err)
+			claim := tc.claim
+			if claim == "" {
+				claim = "email"
 			}
-			client, err := New(ctx, sessions, Config{IssuerURL: provider.URL, ClientID: "client-id", ClientSecret: "synthetic-secret", RedirectURL: "https://app.example.invalid/callback"})
+			provider := authtest.OIDCProvider(t, key, claim, tc.alter)
+			sessions, ctx := authtest.Session(t)
+			client, err := New(ctx, sessions, Config{IssuerURL: provider.URL, ClientID: "client-id", ClientSecret: "synthetic-secret", RedirectURL: "https://app.example.invalid/callback", EmailClaim: tc.claim})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -48,14 +53,20 @@ func TestVerifiedIdentity(t *testing.T) {
 				t.Fatal(err)
 			}
 			q := parsed.Query()
+			if q.Get("client_id") != "client-id" || q.Get("scope") != "openid email profile" || q.Get("response_type") != "code" {
+				t.Fatalf("authorization query=%v", q)
+			}
 			if q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") != oauth2.S256ChallengeFromVerifier(sessions.GetString(ctx, verifierKey)) {
 				t.Fatal("authorization request is missing PKCE")
 			}
 			identity, err := client.Complete(ctx, q.Get("state"), q.Get("nonce"))
-			if (err != nil) != tc.wantError {
+			if (err != nil) != tc.wantError || (identity == nil) != tc.wantError {
 				t.Fatalf("identity=%+v error=%v", identity, err)
 			}
-			if !tc.wantError && (identity.Issuer != provider.URL || identity.Subject != "synthetic-user" || identity.Email != tc.wantEmail) {
+			if tc.wantCause != nil && !errors.Is(err, tc.wantCause) {
+				t.Fatalf("error=%v, want %v", err, tc.wantCause)
+			}
+			if !tc.wantError && (identity.Issuer != provider.URL || identity.Subject != "synthetic-user" || identity.Email != tc.wantEmail || identity.Name != tc.wantName) {
 				t.Fatalf("identity=%+v", identity)
 			}
 			if _, err := client.Complete(ctx, q.Get("state"), q.Get("nonce")); !errors.Is(err, ErrStateMismatch) {
@@ -75,11 +86,7 @@ func TestCallbackConsumesBrowserTransaction(t *testing.T) {
 		{"missing verifier", "expected", "nonce", "", ErrVerifierMissing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sessions := scs.New()
-			ctx, err := sessions.Load(t.Context(), "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			sessions, ctx := authtest.Session(t)
 			sessions.Put(ctx, stateKey, "expected")
 			sessions.Put(ctx, nonceKey, tc.nonce)
 			sessions.Put(ctx, verifierKey, tc.verifier)
