@@ -1,6 +1,6 @@
 {
   "auth": "1.2.1",
-  "pglock": "0.1.4",
+  "pglock": "0.1.3",
   "bloby": "1.4.4",
   "packages/authz": "1.2.1",
   "packages/bloby-client": "1.3.4"
