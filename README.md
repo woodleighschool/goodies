@@ -1,6 +1,6 @@
 # GOodies
 
-Shared Go modules and browser packages for Woodleigh School applications.
+Shared Go and TypeScript libraries for Woodleigh School apps, including authentication, permissions, object storage and PostgreSQL locks.
 
 ## 🍬 Auth
 
@@ -62,11 +62,11 @@ Mount `logging.Requests(logger)` after chi's request ID and client IP middleware
 
 Use `logging.RequestError` for operational failures. It logs canceled work at debug level when the request itself was canceled. Other errors and rejected requests stay visible. Callers own the contents of error messages and extra fields.
 
-## 🔒 PostgreSQL locks
+## 🔒 PostgreSQL Locks
 
 `github.com/woodleighschool/goodies/pglock` owns the dedicated connection needed for a PostgreSQL advisory lock. `Locker.Try` skips work when another replica holds the key; `Locker.With` waits. Closing the connection releases the session lock, including after callback failure or panic. Work retains the full application pool. Applications choose lock keys and the work to serialize.
 
-## 🧪 Testing boundaries
+## 🧪 Testing Boundaries
 
 Tests in `oidc` exercise the browser transaction and token verification. Tests in `authn` cover credentials, sessions and admission. The HTTP and Huma packages test their own adapters. Permission evaluation is tested without a database. Applications test their identity queries, password rules, roles and endpoint composition.
 

@@ -5,6 +5,7 @@ GOWORK = "off"
 includes = ["../.mise/go-tasks.toml"]
 
 [tasks.test-postgres]
+shell = "sh -ec"
 run = '''
 LISTING_TEST_DATABASE_URL="${LISTING_TEST_DATABASE_URL:-postgres://goodies:goodies@127.0.0.1:5432/postgres?sslmode=disable}" \
   go test -race -count=1 ./...

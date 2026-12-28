@@ -18,16 +18,18 @@ env:
 
 jobs:
   package:
+    name: Resolve Package
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
       path: ${{ steps.package.outputs.path }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.release.tag_name }}
           persist-credentials: false
-      - name: Find the Node package for this release
+      - name: Select npm Package
         id: package
         env:
           TAG: ${{ github.event.release.tag_name }}
@@ -38,6 +40,7 @@ jobs:
           echo "path=${path}" >> "$GITHUB_OUTPUT"
 
   publish-node:
+    name: Publish to npm
     needs: package
     if: ${{ needs.package.outputs.path != '' }}
     runs-on: ubuntu-26.04
@@ -46,15 +49,19 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.release.tag_name }}
           persist-credentials: false
-      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+      - name: Setup Mise
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           cache: false
           experimental: true
           install_args: --locked node pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: npm publish
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Publish to npm
+        run: npm publish
         working-directory: ${{ needs.package.outputs.path }}

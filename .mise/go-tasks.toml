@@ -26,6 +26,7 @@ run = "golangci-lint run --allow-serial-runners --fix"
 run = "go fmt ./..."
 
 [fmt-check]
+shell = "sh -ec"
 run = '''
 unformatted=$(gofmt -l .) || exit 1
 test -z "$unformatted" || { printf '%s\n' "$unformatted"; exit 1; }

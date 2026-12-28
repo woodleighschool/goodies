@@ -30,7 +30,7 @@ jobs:
           repositories: ".github"
           permission-actions: write
 
-      - name: Run Release Please
+      - name: Dispatch Release Please
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO_NAME: ${{ github.event.repository.name }}

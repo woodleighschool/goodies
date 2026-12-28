@@ -50,14 +50,14 @@ jobs:
           experimental: true
           install_args: --locked go golangci-lint go:golang.org/x/vuln/cmd/govulncheck node pnpm github:oxc-project/oxc arbitre
 
-      - name: Resolve Go cache
+      - name: Go Cache Paths
         id: go-cache
         run: |
           echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
           echo "modules=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
           echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Go modules and build
+      - name: Cache Go
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -66,49 +66,49 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go-cache.outputs.version }}-${{ hashFiles('**/go.sum') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-go-
 
-      - name: Resolve pnpm store
+      - name: pnpm Store Path
         id: pnpm
         run: echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
 
-      - name: Cache pnpm store
+      - name: Cache pnpm Store
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm.outputs.store }}
           key: ${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-pnpm-
 
-      - name: Lint workflows
+      - name: Lint Workflows
         env:
           GH_TOKEN: ${{ github.token }}
         run: arbitre --online --shellcheck= --format github
 
-      - name: Install dependencies
+      - name: Install Dependencies
         run: mise run deps
 
-      - name: Check formatting
+      - name: Check Formatting
         run: mise run fmt-check
 
-      - name: Check module tidiness
+      - name: Check Go Modules
         run: mise run tidy-check
 
-      - name: Lint modules and packages
+      - name: Lint Packages
         run: mise run lint
 
-      - name: Test modules and packages
+      - name: Test Packages
         env:
           BLOBY_TEST_DATABASE_URL: postgres://goodies:goodies@localhost:5432/postgres?sslmode=disable
           LISTING_TEST_DATABASE_URL: postgres://goodies:goodies@localhost:5432/postgres?sslmode=disable
           PGLOCK_TEST_DATABASE_URL: postgres://goodies:goodies@localhost:5432/postgres?sslmode=disable
         run: mise run test
 
-      - name: Build modules and packages
+      - name: Build Packages
         run: mise run build
 
-      - name: Check vulnerabilities
+      - name: Check Vulnerabilities
         run: mise run vulncheck
 
-      - name: Test Bloby against Garage
+      - name: Test Bloby (Garage)
         run: mise run //bloby:test-s3
 
-      - name: Check package contents
+      - name: Check Package Contents
         run: pnpm -r exec npm pack --dry-run
