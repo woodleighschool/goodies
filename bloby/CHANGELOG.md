@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.6](https://github.com/woodleighschool/goodies/compare/bloby/v1.4.5...bloby/v1.4.6) (2027-01-01)
+
+
+### Bug Fixes
+
+* **go:** update aws-sdk-go-v2 monorepo ([#287](https://github.com/woodleighschool/goodies/issues/287)) ([8daa06f](https://github.com/woodleighschool/goodies/commit/8daa06fb326500ca6d243f9a6b9cf1c4c5002047))
+* **go:** update aws-sdk-go-v2 monorepo ([#291](https://github.com/woodleighschool/goodies/issues/291)) ([cf6b0ca](https://github.com/woodleighschool/goodies/commit/cf6b0ca303ac9ad8e1907790986195aa3b0e5871))
+* **go:** update aws-sdk-go-v2 monorepo ([#293](https://github.com/woodleighschool/goodies/issues/293)) ([5f62352](https://github.com/woodleighschool/goodies/commit/5f623525080ef29e082ce3575b2116b9f4cade8a))
+* **go:** update module github.com/aws/smithy-go (v1.32.1 → v1.33.0) ([#283](https://github.com/woodleighschool/goodies/issues/283)) ([0473eb9](https://github.com/woodleighschool/goodies/commit/0473eb9f17bc3e8ac3a6fecc00525eda3d35c908))
+* **go:** update module github.com/aws/smithy-go (v1.33.0 → v1.33.1) ([#288](https://github.com/woodleighschool/goodies/issues/288)) ([a5d53f3](https://github.com/woodleighschool/goodies/commit/a5d53f36c9425b2fd29ba22f7c15f2e0cb620ab9))
+* **go:** update module github.com/aws/smithy-go (v1.33.1 → v1.34.0) ([#297](https://github.com/woodleighschool/goodies/issues/297)) ([4334bec](https://github.com/woodleighschool/goodies/commit/4334becb0796046bc46748f26816b3d67b12f002))
+* **go:** update module github.com/jackc/pgx/v5 (v5.14.0 → v5.14.1) ([#280](https://github.com/woodleighschool/goodies/issues/280)) ([dd21eb6](https://github.com/woodleighschool/goodies/commit/dd21eb611052fdbb764ac39f2ad195909417d24f))
+
 ## [1.4.5](https://github.com/woodleighschool/goodies/compare/bloby/v1.4.4...bloby/v1.4.5) (2026-12-27)
 
 
