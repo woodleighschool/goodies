@@ -216,8 +216,8 @@ importers:
   packages/bloby-client:
     dependencies:
       '@aws-sdk/checksums':
-        specifier: ^3.1003.2
-        version: 3.1003.2
+        specifier: ^3.1003.3
+        version: 3.1003.3
       '@stablelib/sha256':
         specifier: ^2.0.3
         version: 2.0.3
@@ -243,12 +243,12 @@ importers:
 
 packages:
 
-  '@aws-sdk/checksums@3.1003.2':
-    resolution: {integrity: sha512-KM0zIX9WaJ2ELuyE96d9044Od1PMLNZODD2HJXqPW1hFwyRPbGxQr8NQIZixcKUcc4GDR3LjOz3F4kEYYA4bww==}
+  '@aws-sdk/checksums@3.1003.3':
+    resolution: {integrity: sha512-Lt1SvTXWBIigHFytv6HVE8Q6wLOvzDvDESq2GpeSt2r9B9dfGUtdjzS5axVxUzwmp+wYPEimrLSLAdLQmZBEBg==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/core@3.982.4':
-    resolution: {integrity: sha512-f0J2GYcCwLBNlv4TtHnTvNRoxv/GtP50FHSwDQOt1x+TzmVIu3ytUo5oyBS3QkLtm3z9p2lyH7cQW4asMcbfIA==}
+  '@aws-sdk/core@3.982.5':
+    resolution: {integrity: sha512-bdY47DLUe5dwrB2t4sXedlzwMCfbPVVTWMjoXOyPHPMleIRJogJkpwIpMkFomtJDUcdqeLJqVQBx1W45hBB0Kg==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/types@3.975.3':
@@ -780,15 +780,15 @@ packages:
 
 snapshots:
 
-  '@aws-sdk/checksums@3.1003.2':
+  '@aws-sdk/checksums@3.1003.3':
     dependencies:
-      '@aws-sdk/core': 3.982.4
+      '@aws-sdk/core': 3.982.5
       '@aws-sdk/types': 3.975.3
       '@smithy/core': 3.44.0
       '@smithy/types': 4.22.0
       tslib: 2.9.1
 
-  '@aws-sdk/core@3.982.4':
+  '@aws-sdk/core@3.982.5':
     dependencies:
       '@aws-sdk/types': 3.975.3
       '@aws-sdk/xml-builder': 3.972.47

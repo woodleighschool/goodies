@@ -34,7 +34,7 @@
     "prepare": "pnpm run build"
   },
   "dependencies": {
-    "@aws-sdk/checksums": "^3.1003.2",
+    "@aws-sdk/checksums": "^3.1003.3",
     "@stablelib/sha256": "^2.0.3",
     "p-map": "^7.1.2",
     "p-retry": "^9.0.0",
