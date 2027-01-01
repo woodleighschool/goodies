@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.6](https://github.com/woodleighschool/goodies/compare/bloby-client/v1.3.5...bloby-client/v1.3.6) (2027-01-01)
+
+
+### Bug Fixes
+
+* **npm:** update dependency @aws-sdk/checksums (3.1003.0 → 3.1003.1) ([#289](https://github.com/woodleighschool/goodies/issues/289)) ([f502024](https://github.com/woodleighschool/goodies/commit/f502024fce41c30c17039ede511ce673d94191da))
+* **npm:** update dependency @aws-sdk/checksums (3.1003.1 → 3.1003.2) ([#292](https://github.com/woodleighschool/goodies/issues/292)) ([025aa61](https://github.com/woodleighschool/goodies/commit/025aa611144fd6ce748cef2a3e02aa83a8faffa8))
+
 ## [1.3.5](https://github.com/woodleighschool/goodies/compare/bloby-client/v1.3.4...bloby-client/v1.3.5) (2026-12-27)
 
 
